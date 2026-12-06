@@ -38,6 +38,7 @@ export type ChannelAccountRow = {
   status: ChannelAccountStatus;
   status_detail: string | null;
   last_synced_at: string | null;
+  chat_assistant_enabled: boolean;
   created_at: string;
   updated_at: string;
 };
@@ -103,6 +104,28 @@ export type MessageRow = {
   occurred_at: string;
   created_at: string;
   updated_at: string;
+};
+
+export type ChatAssistantReview = {
+  conversation_id: string;
+  source_at: string;
+  claim_id: string;
+  claimed_at: string;
+  decision: "reply" | "follow_up" | "wait" | "close" | null;
+  reason: string | null;
+  draft: string | null;
+  tags: string[];
+  follow_up_at: string | null;
+};
+
+export type ChatAttentionMetric = {
+  user_id: string;
+  messages: number;
+  conversations: number;
+  negocio: number;
+  agenda: number;
+  curioso: number;
+  seguimiento: number;
 };
 
 // ── §1.26 ───────────────────────────────────────────────────────────────────
@@ -215,9 +238,17 @@ export type ChatsDatabase = Omit<Database, "public"> & {
       chat_automation_templates: TableOf<AutomationTemplateRow>;
       content_automations: TableOf<ContentAutomationRow>;
       automation_runs: TableOf<AutomationRunRow>;
+      chat_assistant_reviews: {
+        Row: ChatAssistantReview;
+        Insert: never;
+        Update: Partial<ChatAssistantReview>;
+        Relationships: [];
+      };
     };
     Functions: Database["public"]["Functions"] & {
       chats_set_sharing: { Args: { p_account: string; p_share: boolean }; Returns: void };
+      chat_assistant_claim: { Args: { p_conversation: string; p_source_at: string }; Returns: string | null };
+      chat_attention_metrics: { Args: { p_from: string; p_to: string }; Returns: ChatAttentionMetric[] };
     };
   };
 };

@@ -7,6 +7,7 @@ import { Avatar } from "@/components/leads/chats/conversation-list";
 import { MessageComposer, type ComposerQuickReplies } from "@/components/leads/chats/message-composer";
 import { ThreadScroller } from "@/components/leads/chats/thread-scroller";
 import { IconButton } from "@/components/ui/button";
+import type { AssistantResult } from "@/lib/chats/attention";
 import { chatDayKey, formatChatClock, formatChatDay, readAttachments } from "@/lib/chats/format";
 import type { ThreadMessage } from "@/lib/chats/inbox";
 import type { ConversationDetail } from "@/lib/chats/queries";
@@ -165,6 +166,7 @@ export function ChatThread({
   panelOpen,
   quickReplies,
   now,
+  onAssistantReview,
 }: {
   thread: ThreadState;
   onSend: (text: string) => void;
@@ -176,6 +178,7 @@ export function ChatThread({
   panelOpen: boolean;
   quickReplies: ComposerQuickReplies;
   now: number;
+  onAssistantReview: (review: AssistantResult) => void;
 }) {
   const { detail, messages } = thread;
   const { conversation, account, members, currentUserId } = detail;
@@ -286,6 +289,13 @@ export function ChatThread({
         quickReplies={quickReplies}
         participantName={conversation.participant_name}
         participantHandle={conversation.participant_handle}
+        assistant={detail.assistant?.enabled && !archived ? {
+          lastMessageAt: conversation.last_message_at,
+          review: detail.assistant.review,
+          now,
+          standardWindowOpen: reply.state === "open" && !accountDown && conversation.thread_owner !== "other",
+        } : undefined}
+        onAssistantReview={onAssistantReview}
       />
     </div>
   );

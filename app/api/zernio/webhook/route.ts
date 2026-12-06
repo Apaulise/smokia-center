@@ -21,9 +21,10 @@
 // timeout; los duplicados son normales, por eso la ingesta es idempotente.
 // Nunca se loguea el body (son mensajes de personas) ni los secretos.
 
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
 
 import { asChats, type ChatChannel } from "@/lib/chats/db";
+import { runChatAssistant } from "@/lib/chats/assistant";
 import { ingestWebhookEvent, type AccountContext } from "@/lib/chats/ingest";
 import { applyContactTagEvent, recordWorkflowRun } from "@/lib/chats/tags";
 import { extractAccountId, isAccountlessEvent, parseWebhookEvent, verifySignature } from "@/lib/chats/webhook";
@@ -180,6 +181,12 @@ export async function POST(request: NextRequest) {
   if (!result.ok) {
     console.error("zernio webhook: no se pudo procesar", event.kind, result.error);
     return NextResponse.json({ error: result.error }, { status: 500 });
+  }
+  if (event.kind === "message" && result.conversationId && account.channel === "INSTAGRAM") {
+    const scope = { id: result.conversationId, ownerId: account.ownerId, accountId: account.id };
+    after(async () => {
+      await runChatAssistant(db, scope).catch(() => undefined);
+    });
   }
   return NextResponse.json({ ok: true, changed: result.changed });
 }

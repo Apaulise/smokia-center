@@ -2,11 +2,23 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { isAllowedEmail } from "@/lib/auth/allowlist";
+import { CHAT_PILOT_HUB_PATH, CHAT_PILOT_PATH, CHAT_PILOT_REVIEW_PATH, chatPilotAccess, isChatPilot } from "@/lib/chats/pilot";
 
 /** Rutas accesibles sin sesión. Todo lo demás exige login. */
 const PUBLIC_PATHS = ["/login", "/auth/callback", "/recuperar"];
 
 export async function proxy(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+  const pilot = isChatPilot();
+  if (pilot) {
+    if (!chatPilotAccess(pathname, request.method)) return new NextResponse(null, { status: 404 });
+    if (pathname === "/") return NextResponse.redirect(new URL(CHAT_PILOT_PATH, request.url));
+    if (pathname === CHAT_PILOT_REVIEW_PATH || pathname === CHAT_PILOT_HUB_PATH) return NextResponse.next();
+    if (pathname === CHAT_PILOT_PATH) request.headers.set("x-chat-pilot", "1");
+  } else {
+    request.headers.delete("x-chat-pilot");
+    if (pathname.startsWith("/api/")) return NextResponse.next();
+  }
   // `?preview=1` lo usa la pantalla global para embeber la home de cada gestor en
   // un iframe: el layout lee este header para omitir el sidebar. Sólo cambia el
   // marco visual; la autenticación y los datos son los mismos.
@@ -43,8 +55,6 @@ export async function proxy(request: NextRequest) {
   const { data } = await supabase.auth.getClaims();
   const isLoggedIn = Boolean(data?.claims);
 
-  const { pathname } = request.nextUrl;
-
   // Sesión válida pero de un mail fuera de la allowlist (p. ej. una cuenta de
   // Google ajena que Supabase llegó a crear): se cierra y vuelve al login.
   if (isLoggedIn && !isAllowedEmail(data?.claims.email as string | undefined)) {
@@ -80,7 +90,7 @@ export async function proxy(request: NextRequest) {
 
   if (isLoggedIn && pathname === "/login") {
     const url = request.nextUrl.clone();
-    url.pathname = "/";
+    url.pathname = pilot ? CHAT_PILOT_PATH : "/";
     url.search = "";
     return NextResponse.redirect(url);
   }
@@ -95,9 +105,10 @@ export const config = {
      *  - toda la rama /_next/ (estáticos, imágenes, y el socket de HMR de
      *    Turbopack en /_next/hmr). Dejar pasar el proxy por el socket de HMR
      *    rompe el handshake y el navegador entra en loop de reconexión.
-     *  - /api/*, que se autentica con su propio secreto. El webhook de Apify
-     *    llega sin sesión y tiene que poder entrar.
+     *  - /api/* en este patrón. El segundo patrón sólo aplica el aislamiento
+     *    local: en el resto de los entornos las APIs conservan su propia auth.
      */
     "/((?!_next/|favicon.ico|api/|.*\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    "/api/:path*",
   ],
 };

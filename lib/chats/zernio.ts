@@ -105,6 +105,9 @@ export function describeZernioError(error: unknown): string {
     case 402:
       return "El saldo de Zernio está en 0. Cargá fondos en el dashboard de Zernio y reintentá.";
     case 403:
+      if (/\b2534022\b/.test(`${error.message} ${error.code ?? ""}`)) {
+        return "Instagram rechazó el envío porque la ventana de respuesta está cerrada. Un DM nuevo vuelve a abrirla.";
+      }
       return /inbox/i.test(`${error.message} ${error.code ?? ""}`)
         ? "Falta activar el add-on Inbox en tu plan de Zernio."
         : `Zernio rechazó el envío (${error.message}). Suele ser por estar fuera de la ventana de mensajes de Instagram.`;
@@ -308,6 +311,7 @@ export async function sendMessage(
     },
   });
   const parsed = parse(sendSchema, json, "la respuesta del envío");
+  if (parsed.success === false) throw new ZernioError(422, "Zernio no confirmó el envío.", "send_unconfirmed");
   return { messageId: parsed.data?.messageId ?? null };
 }
 

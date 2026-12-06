@@ -6,7 +6,8 @@ import { memo, type RefObject } from "react";
 import { StageMark, TAG_DOT, TAG_TONE, TagChip } from "@/components/leads/chats/tag-chip";
 import type { TagLabelRow } from "@/lib/chats/db";
 import { formatChatTime, initialsOf } from "@/lib/chats/format";
-import { awaitingReply, followUpDue, openWindowLeft, WINDOW_WARNING_MS } from "@/lib/chats/inbox";
+import { attentionTags, automaticFollowUpDue } from "@/lib/chats/attention";
+import { awaitingReply, conversationFollowUpDue, openWindowLeft, WINDOW_WARNING_MS } from "@/lib/chats/inbox";
 import type { ConversationFilter, ConversationListItem } from "@/lib/chats/queries";
 import { describeTag, orderTags, stageOf } from "@/lib/chats/tag-view";
 import { formatWindowLeft } from "@/lib/chats/window";
@@ -203,9 +204,10 @@ const ConversationRow = memo(function ConversationRow({
   const waiting = awaitingReply(item);
   const left = waiting ? openWindowLeft(item.last_inbound_at, now) : 0;
   // Las de etapa pura (tofu, lead-calificado…) ya se leen en la marca de etapa; las predefinidas se muestran siempre.
-  const tags = orderTags(item.tags ?? [], labels).filter((view) => view.color || !view.stage);
-  const stage = stageOf(item.tags ?? [], labels);
-  const due = followUpDue(item.follow_up_at, now);
+  const tags = orderTags(attentionTags(item), labels).filter((view) => view.color || !view.stage);
+  const stage = stageOf(attentionTags(item), labels);
+  const due = conversationFollowUpDue(item, now);
+  const autoDue = automaticFollowUpDue(item, now);
 
   return (
     <li role="option" aria-selected={active} className="min-w-0">
@@ -245,7 +247,7 @@ const ConversationRow = memo(function ConversationRow({
             {due ? (
               <span className="inline-flex items-center gap-1 pr-1 text-lm-ink-2">
                 <AlarmClock className="size-3" strokeWidth={1.5} />
-                Seguimiento
+                {autoDue ? (openWindowLeft(item.last_inbound_at, now) > 0 ? "Retomar hoy" : "Seguimiento · ventana cerrada") : "Seguimiento"}
               </span>
             ) : null}
             {stage ? <StageMark stage={stage} /> : null}

@@ -6,8 +6,9 @@
 // Protegido por CRON_SECRET, igual que /api/jobs/reconcile. En el plan Hobby de
 // Vercel corre una vez por día: es un extra, el camino principal es el webhook.
 
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
 
+import { recoverChatAssistantReviews } from "@/lib/chats/assistant";
 import { asChats } from "@/lib/chats/db";
 import { syncChannelAccount, type AccountContext } from "@/lib/chats/ingest";
 import { syncContactTags } from "@/lib/chats/tags";
@@ -67,5 +68,8 @@ export async function GET(request: NextRequest) {
     });
   }
 
+  after(async () => {
+    await recoverChatAssistantReviews(db).catch(() => undefined);
+  });
   return NextResponse.json({ accounts: summary.length, summary });
 }

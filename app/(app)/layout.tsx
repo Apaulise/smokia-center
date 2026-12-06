@@ -23,9 +23,13 @@ import { getCurrentUser } from "@/lib/supabase/server";
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
+  const requestHeaders = await headers();
+  if (requestHeaders.get("x-chat-pilot") === "1") {
+    return <main className="lm-touch-controls min-w-0">{children}</main>;
+  }
 
   // Embebido como preview en la pantalla global (ver proxy.ts): sólo el contenido.
-  if ((await headers()).get("x-preview") === "1") {
+  if (requestHeaders.get("x-preview") === "1") {
     // El preview se ve a ~30% de tamaño: animaciones y fondo fijo sólo cuestan CPU.
     // Sin shell alrededor, `--lm-shell-y` vale 0 (las pantallas de alto fijo usan todo el iframe).
     return (

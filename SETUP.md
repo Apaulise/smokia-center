@@ -51,6 +51,18 @@ openssl rand -hex 32       # CRON_SECRET
 
 > **Para probar contra el CRM existente en localhost:** copiá `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `APP_ENCRYPTION_KEY` y `ALLOWED_EMAILS` del despliegue. La misma clave de cifrado permite leer la API key de Gemini que ya está guardada en `settings`. No subas `.env.local` al repositorio ni compartas estas variables en un chat.
 
+### Piloto local de clasificación de Instagram
+
+Con esas mismas variables en `.env.local`, corré `npm run dev:pilot` y entrá en `http://localhost:3000/leads/chats` con tu cuenta del CRM. La instancia lee los DMs y las etiquetas sincronizados por producción cada 20 segundos. El piloto usa la cuenta compartida `@agustinpaulise`. Para otra cuenta compartida, ejecutalo con `CHAT_PILOT_INSTAGRAM_HANDLE` configurado en el entorno del proceso.
+
+No requiere migración. El análisis se ejecuta a pedido con la API key de Huawei guardada para tu usuario. En **Revisar y entrenar al agente** se puede validar la intención, la agenda, el próximo paso y la respuesta. La última validación de cada chat queda en el equipo que ejecuta el piloto (`%LOCALAPPDATA%\ALTAB\instagram-pilot` en Windows). En análisis similares se consultan hasta tres criterios reutilizables escritos por el equipo. Los borradores se muestran para revisión humana.
+
+La memoria histórica lee la cuenta de Instagram con los permisos del usuario y encuentra respuestas de texto enviadas desde el CRM que tienen autor registrado. De esas respuestas saca estadísticas de estilo y arma ejemplos cuando encuentra el mensaje anterior del contacto. Si hay similitud con un chat nuevo, se agregan hasta dos ejemplos breves al análisis. Se ocultan los nombres identificados, usuarios, correos, teléfonos y enlaces. La preparación del historial se hace sin llamadas al modelo ni escrituras en producción.
+
+Para la prueba automática de un chat, configurá `CHAT_PILOT_TRIAL_CHAT_ID` con el ID de esa conversación en `.env.local`. Mientras el hilo está abierto y visible en el piloto, se analiza el último DM elegible y los que entren después. Si se detecta una posible reunión, el panel muestra la evidencia citada del último mensaje. Los adjuntos sin texto quedan en revisión de contexto. Los criterios guardados en ese mismo chat se usan en las siguientes evaluaciones del ensayo.
+
+Para el ensayo en segundo plano, configurá `CHAT_PILOT_HUB_TOKEN` con el token compartido del Hub y `CHAT_PILOT_HUB_READ_KEY` con la credencial de Supabase para el puente local. El puente acepta únicamente el chat configurado y realiza lecturas de Supabase. El Hub guarda las tareas, sus resultados y los avisos de reunión. Mantené el servidor local del CRM y el Hub en ejecución. Las correcciones se siguen guardando desde Chats.
+
 > **`SUPABASE_SERVICE_ROLE_KEY` saltea RLS.** Nunca prefijarla con `NEXT_PUBLIC_`, nunca importarla desde un componente.
 
 ## 4. Aplicar el esquema
@@ -369,3 +381,11 @@ En modo Pruebas, Google emite credenciales de renovación por siete días con es
 2. Generá una API key en Fathom y guardala en Configuración → Minutas de Fathom. Probá la conexión con el botón de esa sección. La clave se cifra con `APP_ENCRYPTION_KEY` y cada usuario conecta la suya. [Guía de Fathom](https://developers.fathom.ai/quickstart)
 3. Abrí un lead o un cliente, elegí **Importar de Fathom** y seleccioná la reunión y el tipo de llamada. Se guarda el resumen y, cuando están disponibles, los próximos pasos.
 4. Al convertir un lead ganado, sus minutas quedan visibles en la ficha del cliente para quienes tengan acceso a esa ficha. Las minutas guardadas se siguen leyendo en el CRM aunque desconectes Fathom.
+
+## Atención y seguimiento de Instagram
+
+Aplicá `20261201120000_chat_attention_assistant.sql` en la base del entorno. En **Objetivo → Atención de Instagram**, el período y el usuario del CRM filtran los envíos confirmados y los hilos atendidos. El desglose usa las etiquetas vigentes de esos hilos.
+
+Para habilitar los análisis, el dueño de la conexión de Instagram necesita su clave de Huawei Cloud MaaS y debe activar **Configuración → Asistente de seguimiento de Chats**. Cada análisis usa texto reciente del hilo y consume hasta una consulta de un tope de 24 por día. Los eventos del inbox disparan el análisis y el cron de sincronización recupera hasta tres hilos recientes por ejecución. También se puede analizar un hilo desde su panel.
+
+El asistente gestiona sus propias etiquetas. Las de Zernio se siguen editando en el panel del contacto. **Usar borrador** lleva la sugerencia al campo de respuesta. El equipo revisa el texto y decide si lo envía.

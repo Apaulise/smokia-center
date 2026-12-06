@@ -3,6 +3,7 @@ import { Bot, CalendarDays, KeyRound, Mail, MessageSquare, Sparkles, Tags, UserR
 import { ActorOverridesForm } from "@/components/settings/actor-overrides-form";
 import { ApifyKeyForm } from "@/components/settings/apify-key-form";
 import { ApiKeyForm } from "@/components/settings/api-key-form";
+import { ChatAssistantSetting } from "@/components/settings/chat-assistant-setting";
 import { GeminiKeyForm } from "@/components/settings/gemini-key-form";
 import { HuaweiMaasKeyForm } from "@/components/settings/huawei-maas-key-form";
 import { IndustriesManager } from "@/components/settings/industries-manager";
@@ -12,6 +13,7 @@ import { ZernioConnection } from "@/components/settings/zernio-connection";
 import { GmailConnection } from "@/components/settings/gmail-connection";
 import { mailboxStatus } from "@/lib/mail/connection";
 import { listChannelAccounts } from "@/lib/chats/queries";
+import { getChatAssistantAccounts } from "@/lib/chats/attention-queries";
 import { HeaderBar, PageHeading } from "@/components/ui/page-header";
 import { Panel, Section } from "@/components/ui/section";
 import { deleteFathomKey, saveFathomKey, testFathomKey } from "@/lib/fathom/actions";
@@ -29,7 +31,7 @@ import {
 export const metadata = { title: "Configuración" };
 
 export default async function ConfiguracionPage({ searchParams }: { searchParams: Promise<{ gmail?: string }> }) {
-  const [apifyStatus, geminiStatus, huaweiMaasStatus, salesProfile, industries, actorOverrides, instagramStatus, chatsStatus, gmailStatus, fathomStatus, query] =
+  const [apifyStatus, geminiStatus, huaweiMaasStatus, salesProfile, industries, actorOverrides, instagramStatus, chatsStatus, gmailStatus, fathomStatus, assistantStatus, query] =
     await Promise.all([
       getApifyKeyStatus(),
       getGeminiKeyStatus(),
@@ -41,6 +43,7 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
       listChannelAccounts(),
       mailboxStatus(),
       getFathomKeyStatus(),
+      getChatAssistantAccounts(),
       searchParams,
     ]);
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
@@ -109,6 +112,24 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
               />
             </Panel>
           </Section>
+
+          {assistantStatus.accounts.length ? (
+            <div id="asistente-chats" className="scroll-mt-16">
+              <Section title="Asistente de seguimiento de Chats"
+                description="Analiza texto reciente con la clave Huawei Cloud MaaS del dueño de la conexión. Sugiere borradores y recordatorios. Tope de 24 análisis por día.">
+                <Panel className="grid gap-4 p-4">
+                  {assistantStatus.accounts.map((account) => (
+                    <div key={account.id} className="flex flex-wrap items-center justify-between gap-3">
+                      <p className="text-sm font-medium text-lm-ink">
+                        {account.handle ? `@${account.handle}` : "Instagram"} · {account.chat_assistant_enabled ? "Activo" : "Pausado"}
+                      </p>
+                      <ChatAssistantSetting accountId={account.id} enabled={account.chat_assistant_enabled} />
+                    </div>
+                  ))}
+                </Panel>
+              </Section>
+            </div>
+          ) : null}
 
           <div id="gmail" className="scroll-mt-16">
             <Section

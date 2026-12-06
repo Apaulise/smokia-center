@@ -3,9 +3,11 @@
 import { randomBytes } from "node:crypto";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 
 import { upsertInstagramLead } from "@/lib/automation/instagram-intake";
+import { runChatAssistant } from "@/lib/chats/assistant";
 import { asChats, type ChannelAccountRow, type ChatsClient, type ConversationRow, type QuickReplyRow } from "@/lib/chats/db";
 import { syncChannelAccount, type AccountContext, type SyncResult } from "@/lib/chats/ingest";
 import { previewOf } from "@/lib/chats/format";
@@ -474,7 +476,15 @@ async function deliver(conversationId: string, clientId: string, outgoing: Outgo
   await chats
     .from("conversations")
     .update({ last_message_at: now, last_message_preview: previewOf(body, attachments as unknown as Json), unread_count: 0 })
-    .eq("id", conversation.id);
+    .eq("id", conversation.id)
+    .or(`last_message_at.is.null,last_message_at.lte.${now}`);
+
+  if (conversation.channel === "INSTAGRAM" && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    const scope = { id: conversation.id, ownerId: conversation.owner_id, accountId: account.id };
+    after(async () => {
+      await runChatAssistant(asChats(createAdminClient()), scope).catch(() => undefined);
+    });
+  }
 
   // Sólo el dueño de la cuenta puede escribir sobre SUS leads (RLS): si respondió el socio, no se espeja.
   if (conversation.lead_id && conversation.owner_id === user.id) {

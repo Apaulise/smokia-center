@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { attentionTags, suggestedFollowUpAt } from "../lib/chats/attention.ts";
+import { CHAT_PILOT_HUB_PATH, chatPilotAccess, evaluatePilotChat, pilotAutoReplyDecision, pilotContextGap, pilotMeetingOpportunity, pilotRevision, pilotTrialCanReview, pilotUnattendedInbound, resolvePilotContext } from "../lib/chats/pilot.ts";
+import { pilotTrainingCriteria } from "../lib/chats/pilot-training.ts";
+import { buildPilotHistoryExamples, selectPilotHistoryExamples, summarizePilotReplyStyle } from "../lib/chats/pilot-history.ts";
 import {
   applyConversationChange,
   awaitingReply,
@@ -16,6 +20,19 @@ import { downmix, encodeWav, resample } from "../lib/chats/wav.ts";
 
 const NOW = Date.parse("2026-11-14T18:00:00Z");
 const hoursAgo = (h) => new Date(NOW - h * 3_600_000).toISOString();
+
+test("el envío automático queda acotado a un chat y deriva la coordinación al equipo", () => {
+  const inbound = { direction: "IN", body: "Quiero automatizar las consultas de mi negocio.", occurred_at: hoursAgo(1), attachmentTypes: [] };
+  const review = { decision: "reply", tags: ["negocio"], draft: "¿Qué tipo de consultas reciben más seguido?" };
+  const turn = { inbound, alreadyAnswered: false };
+  assert.equal(pilotAutoReplyDecision(review, turn, NOW), "send");
+  assert.equal(pilotAutoReplyDecision({ ...review, tags: ["negocio", "agenda"] }, turn, NOW), "handoff");
+  assert.equal(pilotAutoReplyDecision(review, { ...turn, alreadyAnswered: true }, NOW), "skipped");
+  assert.equal(pilotAutoReplyDecision(review, { ...turn, inbound: { ...inbound, occurred_at: hoursAgo(25) } }, NOW), "skipped");
+  assert.equal(pilotAutoReplyDecision({ ...review, draft: "Ya te agendé para mañana." }, turn, NOW), "handoff");
+  assert.equal(pilotAutoReplyDecision({ ...review, draft: "Mirá https://example.test" }, turn, NOW), "handoff");
+  assert.equal(pilotAutoReplyDecision(review, { ...turn, inbound: { ...inbound, body: "Por favor no me escriban más." } }, NOW), "skipped");
+});
 
 function item(overrides = {}) {
   return {
@@ -50,6 +67,144 @@ test("le toca responder a uno si el último mensaje es de la persona", () => {
   assert.equal(awaitingReply(item()), true);
   assert.equal(awaitingReply(item({ last_inbound_at: hoursAgo(3) })), false);
   assert.equal(awaitingReply(item({ last_inbound_at: null })), false);
+});
+
+test("el recordatorio del asistente deja margen frente a la ventana de Instagram", () => {
+  assert.equal(suggestedFollowUpAt(hoursAgo(16), hoursAgo(18)), hoursAgo(4));
+  assert.equal(suggestedFollowUpAt(hoursAgo(2), hoursAgo(18)), hoursAgo(-4));
+  assert.equal(suggestedFollowUpAt(hoursAgo(1), hoursAgo(24)), null);
+  assert.equal(suggestedFollowUpAt("error", hoursAgo(24)), null);
+});
+
+test("el piloto separa las señales de Zernio y deja una sola intención vigente", () => {
+  const conversation = item({ tags: ["negocio", "Curiosos", "seguimiento", "kw-claude"] });
+  const baseline = evaluatePilotChat(conversation, null, undefined, NOW);
+  assert.deepEqual(baseline.tags, []);
+  assert.equal(baseline.action, "review");
+
+  const review = { revision: pilotRevision(conversation), tags: ["negocio"], decision: "reply", reason: "Describió una necesidad", draft: "¿Cómo lo hacen hoy?" };
+  assert.deepEqual(evaluatePilotChat(conversation, review, undefined, NOW).tags, ["negocio"]);
+  assert.deepEqual(evaluatePilotChat(conversation, review, "curioso", NOW).tags, ["curioso"]);
+  assert.deepEqual(evaluatePilotChat({ ...conversation, last_message_at: hoursAgo(0) }, review, undefined, NOW).tags, []);
+});
+
+test("una entrada nueva resuelve el seguimiento de Zernio y vuelve a poner el chat por responder", () => {
+  const waiting = item({ tags: ["negocio", "seguimiento"], last_message_at: hoursAgo(14), last_inbound_at: hoursAgo(15) });
+  assert.equal(evaluatePilotChat(waiting, null, undefined, NOW).action, "follow_up");
+  assert.deepEqual(evaluatePilotChat(waiting, null, undefined, NOW).tags, ["negocio", "seguimiento"]);
+  const replied = { ...waiting, last_message_at: hoursAgo(0), last_inbound_at: hoursAgo(0) };
+  assert.equal(evaluatePilotChat(replied, null, undefined, NOW).action, "handoff");
+  assert.deepEqual(evaluatePilotChat(replied, null, undefined, NOW).tags, ["negocio"]);
+  const decision = { revision: pilotRevision(waiting), tags: ["negocio"], decision: "wait", reason: "Ya acordaron el próximo paso", draft: "" };
+  assert.equal(evaluatePilotChat(waiting, decision, undefined, NOW).followUpAt, null);
+});
+
+test("la instancia del piloto permite leer la bandeja y rechaza rutas de escritura", () => {
+  assert.equal(chatPilotAccess("/leads/chats", "GET"), true);
+  assert.equal(chatPilotAccess("/api/chats/pilot/review", "POST"), true);
+  assert.equal(chatPilotAccess("/login", "POST"), false);
+  assert.equal(chatPilotAccess("/leads/chats", "POST"), false);
+  assert.equal(chatPilotAccess("/api/jobs/chats-sync", "GET"), false);
+  assert.equal(chatPilotAccess("/api/zernio/webhook", "POST"), false);
+  assert.equal(chatPilotAccess(CHAT_PILOT_HUB_PATH, "GET"), true);
+  assert.equal(chatPilotAccess(CHAT_PILOT_HUB_PATH, "POST"), true);
+  assert.equal(chatPilotAccess(CHAT_PILOT_HUB_PATH, "DELETE"), false);
+});
+
+test("aceptar un recurso después de una plantilla sin texto requiere recuperar el contexto", () => {
+  const messages = [
+    { direction: "OUT", body: null, attachmentTypes: ["template"] },
+    { direction: "IN", body: "¡Dale! Pasalo", attachmentTypes: [] },
+  ];
+  assert.equal(pilotContextGap(messages, false), true);
+  assert.equal(pilotContextGap(messages, true), false);
+  const chat = item({ tags: ["negocio"] });
+  const decision = { revision: pilotRevision(chat), tags: [], decision: "review", reason: "Falta identificar el recurso", draft: "¿Cuál querías?" };
+  assert.equal(evaluatePilotChat(chat, decision, undefined, NOW).action, "review");
+  assert.equal(evaluatePilotChat(chat, { ...decision, decision: "reply" }, undefined, NOW).action, "reply");
+  const modelWait = { ...decision, decision: "wait", draft: "" };
+  assert.equal(resolvePilotContext(modelWait, true).decision, "review");
+  assert.match(resolvePilotContext(modelWait, true).draft, /recurso/);
+  assert.equal(resolvePilotContext(modelWait, false).decision, "wait");
+});
+
+test("el piloto de reunión exige evidencia textual del último DM y descarta reels sin texto", () => {
+  const human = { direction: "IN", body: "¿Podemos coordinar una llamada para ver la automatización?", attachmentTypes: [], occurred_at: hoursAgo(1) };
+  const shared = { ...human, body: null, attachmentTypes: ["video"] };
+  const proposed = { decision: "reply", tags: ["negocio", "agenda"], draft: "¿Qué día te sirve?", reason: "Pide una llamada", meetingEvidence: "coordinar una llamada" };
+  assert.equal(pilotMeetingOpportunity(proposed, human), "coordinar una llamada");
+  assert.equal(pilotMeetingOpportunity(proposed, shared), null);
+  assert.equal(pilotMeetingOpportunity({ ...proposed, meetingEvidence: "evidencia inventada" }, { ...human, body: "¿Cuánto sale el servicio?" }), null);
+  assert.equal(pilotMeetingOpportunity({ ...proposed, decision: "close" }, human), null);
+  assert.equal(pilotMeetingOpportunity({ ...proposed, meetingEvidence: null }, human), "Podemos coordinar una llamada");
+  assert.equal(pilotMeetingOpportunity({ ...proposed, meetingEvidence: null }, { ...human, body: "No podemos coordinar una llamada ahora." }), null);
+
+  const chat = item();
+  assert.equal(pilotTrialCanReview(chat, human, NOW), true);
+  assert.equal(pilotTrialCanReview(chat, { ...human, direction: "OUT" }, NOW), false);
+  assert.equal(pilotTrialCanReview(chat, human, NOW + 24 * 3_600_000), false);
+});
+
+test("un envío de Zernio conserva el DM por calificar y una respuesta humana lo retira", () => {
+  const prior = { direction: "OUT", origin: "AUTOMATIZACION", occurred_at: hoursAgo(2), body: "¿Te va una llamada de 20 minutos?" };
+  const inbound = { direction: "IN", origin: "CLIENTE", occurred_at: hoursAgo(1), body: "Sí, dale" };
+  const auto = { direction: "OUT", origin: "AUTOMATIZACION", occurred_at: hoursAgo(0), body: "Te paso los próximos pasos" };
+  const chat = item({ last_message_at: auto.occurred_at, last_inbound_at: inbound.occurred_at });
+  const turn = pilotUnattendedInbound(chat, [prior, inbound, auto], NOW);
+  assert.equal(turn?.inbound, inbound);
+  assert.equal(turn?.alreadyAnswered, true);
+  assert.equal(pilotUnattendedInbound(chat, [prior, inbound, { ...auto, origin: "CRM" }], NOW), null);
+
+  const waited = { decision: "wait", tags: ["agenda"], meetingEvidence: "" };
+  assert.equal(pilotMeetingOpportunity(waited, inbound, turn), "Sí, dale");
+  assert.equal(pilotMeetingOpportunity(waited, inbound, { ...turn, previousOutbound: null }), null);
+  const business = { ...inbound, body: "Quiero automatizar las respuestas de mis clientes" };
+  assert.equal(pilotMeetingOpportunity({ ...waited, tags: ["negocio"], meetingEvidence: business.body }, business, turn), null);
+});
+
+test("el entrenamiento sólo recupera criterios explícitos de otros casos y prioriza el mismo contexto", () => {
+  const feedback = (chatId, savedAt, contextGap, signals, criterion) => ({ chatId, savedAt, contextGap, signals, criterion });
+  const cases = [
+    feedback("current", hoursAgo(0), true, ["negocio"], "Excluir el propio caso"),
+    feedback("1", hoursAgo(1), false, ["negocio"], "Criterio comercial"),
+    feedback("2", hoursAgo(2), true, [], "Confirmar el recurso si se perdió la plantilla"),
+    feedback("3", hoursAgo(3), true, [], ""),
+    feedback("4", hoursAgo(4), true, [], "Confirmar el recurso si se perdió la plantilla"),
+  ];
+  assert.deepEqual(pilotTrainingCriteria(cases, "current", [], true), ["Confirmar el recurso si se perdió la plantilla"]);
+});
+
+test("los ejemplos históricos requieren una respuesta atribuida y una consulta previa", () => {
+  const thread = { id: "a", participant_name: "María Pérez", participant_handle: "maria_turnos", tags: ["negocio"] };
+  const messages = [
+    { id: "in", conversation_id: "a", direction: "IN", origin: "CLIENTE", sent_by: null, occurred_at: hoursAgo(5), body: "Necesito automatizar los turnos y recordatorios." },
+    { id: "bot", conversation_id: "a", direction: "OUT", origin: "AUTOMATIZACION", sent_by: null, occurred_at: hoursAgo(4), body: "Plantilla de prueba" },
+    { id: "manual", conversation_id: "a", direction: "OUT", origin: "CRM", sent_by: "operator", occurred_at: hoursAgo(3), body: "Hola María, ¿cómo registran los turnos hoy? Mi correo es equipo@example.test." },
+    { id: "unattributed", conversation_id: "a", direction: "OUT", origin: "APP", sent_by: null, occurred_at: hoursAgo(2), body: "Origen sin confirmar" },
+  ];
+  const samples = buildPilotHistoryExamples([thread], messages);
+  assert.deepEqual(summarizePilotReplyStyle(messages), {
+    sampleSize: 1, typicalWordCount: 11, percentWithQuestion: 100,
+  });
+  assert.equal(samples.length, 1);
+  assert.match(samples[0].reply, /cómo registran los turnos hoy/);
+  assert.doesNotMatch(samples[0].reply, /María|equipo@example|Plantilla/);
+  assert.equal(selectPilotHistoryExamples(samples, "a", ["negocio"], "Hay que automatizar turnos y recordatorios").length, 0);
+  assert.equal(selectPilotHistoryExamples(samples, "b", ["negocio"], "Estamos buscando automatizar los recordatorios de turnos").length, 1);
+  assert.equal(selectPilotHistoryExamples(samples, "b", ["negocio"], "Quiero el recurso de Excel").length, 0);
+});
+
+test("un nuevo mensaje invalida el seguimiento y las etiquetas del análisis anterior", () => {
+  const reviewed = item({
+    tags: ["Curiosos", "negocio", "tofu"],
+    assistant: { source_at: hoursAgo(1), decision: "follow_up", tags: ["negocio", "agenda", "seguimiento"], follow_up_at: hoursAgo(0) },
+  });
+  const newer = { ...reviewed, last_message_at: hoursAgo(0), last_inbound_at: hoursAgo(0) };
+  assert.deepEqual(attentionTags(reviewed), ["curioso", "negocio", "tofu", "agenda", "seguimiento"]);
+  assert.deepEqual(attentionTags(newer), ["curioso", "negocio", "tofu"]);
+  assert.equal(filterCounts([reviewed], NOW).seguimiento, 1);
+  assert.equal(filterCounts([newer], NOW).seguimiento, 0);
+  assert.equal(filterCounts([newer], NOW).por_responder, 1);
 });
 
 test("filtros de cliente: por responder, ventana por cerrar, seguimiento, etiqueta y búsqueda sin tildes", () => {

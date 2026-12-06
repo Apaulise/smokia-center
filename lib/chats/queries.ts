@@ -1,4 +1,5 @@
 import { asChats, type ChannelAccountRow, type ChatsClient, type ConversationRow, type MessageRow, type TagLabelRow } from "@/lib/chats/db";
+import { currentAssistant, type AssistantResult, type AssistantSummary } from "@/lib/chats/attention";
 import { replyWindow, type ReplyWindow } from "@/lib/chats/window";
 import { getTeamDirectory, type TeamMember } from "@/lib/leads/team/queries";
 import { createClient, getCurrentUser } from "@/lib/supabase/server";
@@ -99,6 +100,7 @@ export type ConversationListItem = Pick<
   /** Nombre y estado del lead enlazado, sólo si el usuario lo puede ver (RLS: el socio no). */
   lead_name: string | null;
   lead_status: string | null;
+  assistant?: AssistantSummary | null;
 };
 
 const EXTRA_DEFAULTS = {
@@ -116,7 +118,7 @@ function safeSearch(value: string): string {
 
 export const CONVERSATION_LIST_LIMIT = 150;
 
-type RawConversation = Omit<ConversationListItem, "lead_name" | "lead_status">;
+type RawConversation = Omit<ConversationListItem, "lead_name" | "lead_status" | "assistant">;
 
 /**
  * Corre una lectura de conversaciones con las columnas de §1.26 y, si todavía
@@ -172,7 +174,21 @@ export async function listConversations(scope: ConversationScope = "activas", se
     return query as unknown as PromiseLike<{ data: unknown[] | null; error: { code?: string; message?: string } | null }>;
   });
 
-  return { items: await withLeads(supabase, rows), extrasReady, capped: rows.length >= CONVERSATION_LIST_LIMIT };
+  const items = await withLeads(supabase, rows);
+  if (items.length) {
+    const [enabled, reviews] = await Promise.all([
+      chats.from("channel_accounts").select("id").eq("chat_assistant_enabled", true)
+        .in("id", [...new Set(items.map((row) => row.channel_account_id))]),
+      chats.from("chat_assistant_reviews").select("conversation_id, source_at, decision, tags, follow_up_at")
+        .in("conversation_id", items.map((row) => row.id)),
+    ]);
+    const activeAccounts = new Set(enabled.data?.map((account) => account.id));
+    const byId = new Map(reviews.data?.map((review) => [review.conversation_id, review]));
+    for (const item of items) {
+      if (activeAccounts.has(item.channel_account_id)) item.assistant = currentAssistant(byId.get(item.id), item.last_message_at);
+    }
+  }
+  return { items, extrasReady, capped: rows.length >= CONVERSATION_LIST_LIMIT };
 }
 
 export type ChatMessageView = Pick<
@@ -194,6 +210,7 @@ export type ConversationDetail = {
   members: Record<string, string>;
   currentUserId: string;
   extrasReady: boolean;
+  assistant?: { enabled: boolean; review: AssistantResult | null };
 };
 
 export const MESSAGE_COLUMNS = "id, direction, origin, sent_by, body, attachments, delivery_status, standby, edited, deleted, occurred_at";
@@ -230,12 +247,15 @@ export async function getConversationDetail(id: string): Promise<ConversationDet
   const conversation = conversationResult.rows[0];
   if (!conversation) return null;
 
-  const [accountResult, leadResult] = await Promise.all([
+  const [accountResult, leadResult, assistantAccount, assistantResult] = await Promise.all([
     chats.from("channel_accounts").select(ACCOUNT_COLUMNS).eq("id", conversation.channel_account_id).maybeSingle(),
     // El lead sólo lo lee su dueño: si la conversación es de un compañero, RLS devuelve null y no se muestra.
     conversation.lead_id
       ? supabase.from("leads").select("id, name, status").eq("id", conversation.lead_id).maybeSingle()
       : Promise.resolve({ data: null }),
+    chats.from("channel_accounts").select("chat_assistant_enabled").eq("id", conversation.channel_account_id).maybeSingle(),
+    chats.from("chat_assistant_reviews").select("source_at, decision, reason, draft, tags, follow_up_at")
+      .eq("conversation_id", conversation.id).maybeSingle(),
   ]);
   const account = accountResult.data;
   if (!account) return null;
@@ -246,7 +266,10 @@ export async function getConversationDetail(id: string): Promise<ConversationDet
   const lead = leadRow ? { id: leadRow.id, name: leadRow.name, status: leadRow.status } : null;
 
   return {
-    conversation: { ...conversation, lead_name: lead?.name ?? null, lead_status: lead?.status ?? null },
+    conversation: {
+      ...conversation, lead_name: lead?.name ?? null, lead_status: lead?.status ?? null,
+      assistant: assistantAccount.data?.chat_assistant_enabled ? assistantResult.data : null,
+    },
     account: {
       id: account.id,
       owner_id: account.owner_id,
@@ -263,6 +286,10 @@ export async function getConversationDetail(id: string): Promise<ConversationDet
     members: Object.fromEntries(directory.map((member) => [member.ownerId, member.name])),
     currentUserId: user.id,
     extrasReady: conversationResult.extrasReady,
+    assistant: {
+      enabled: Boolean(assistantAccount.data?.chat_assistant_enabled),
+      review: assistantResult.data,
+    },
   };
 }
 

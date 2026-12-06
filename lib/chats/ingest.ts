@@ -44,7 +44,7 @@ export type AccountContext = {
 };
 
 export type IngestResult =
-  | { ok: true; changed: boolean }
+  | { ok: true; changed: boolean; conversationId?: string }
   | { ok: false; error: string };
 
 const UNIQUE_VIOLATION = "23505";
@@ -213,7 +213,7 @@ async function ingestMessage(
     .eq("owner_id", account.ownerId);
   if (updateError) return { ok: false, error: "No se pudo actualizar la conversación." };
 
-  return { ok: true, changed: true };
+  return { ok: true, changed: true, conversationId: current.id };
 }
 
 const DELIVERY_RANK: Record<DeliveryStatus, number> = { sent: 0, failed: 0, delivered: 1, read: 2, played: 3 };

@@ -7,9 +7,11 @@ import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/feedback";
 import { HeaderBar } from "@/components/ui/page-header";
 import { asChats } from "@/lib/chats/db";
+import { isChatPilot } from "@/lib/chats/pilot";
 import { listQuickReplies } from "@/lib/chats/inbox-actions";
 import { getConversationDetail, listChannelAccounts, listConversations, listTagLabels, type ConversationFilter } from "@/lib/chats/queries";
 import { createClient, getCurrentUser } from "@/lib/supabase/server";
+import { InstagramPilot } from "./pilot";
 
 export const metadata = { title: "Chats" };
 
@@ -44,6 +46,7 @@ export default async function ChatsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
+  if (isChatPilot()) return <InstagramPilot selectedId={first(params.c)} />;
   const requestedFilter = first(params.f);
   const filter: ConversationFilter = FILTERS.includes(requestedFilter as ConversationFilter) ? (requestedFilter as ConversationFilter) : "todas";
   const search = (first(params.q) ?? "").slice(0, 60);

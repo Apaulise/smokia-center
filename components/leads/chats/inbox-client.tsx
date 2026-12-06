@@ -465,6 +465,16 @@ export function InboxClient({
   }
 
   function settleLocal(conversationId: string, localId: string, result: { ok: boolean; message: string; sent?: ChatMessageView }) {
+    const sent = result.ok ? result.sent : undefined;
+    function confirmedConversation(item: ConversationListItem) {
+      if (!sent || item.id !== conversationId || (item.last_message_at && Date.parse(item.last_message_at) > Date.parse(sent.occurred_at))) {
+        return item;
+      }
+      return {
+        ...item, last_message_at: sent.occurred_at,
+        last_message_preview: previewOf(sent.body, sent.attachments), unread_count: 0,
+      };
+    }
     setThreads((current) => {
       const thread = current[conversationId];
       if (!thread) return current;
@@ -476,14 +486,17 @@ export function InboxClient({
       } else {
         messages = messages.map((message) => (message.id === localId ? { ...message, local: "failed" as const, error: result.message } : message));
       }
-      return { ...current, [conversationId]: { ...thread, messages } };
+      const conversation = confirmedConversation(thread.detail.conversation);
+      return { ...current, [conversationId]: { ...thread, messages, detail: { ...thread.detail, conversation } } };
     });
-  }
-
-  function bumpPreview(conversationId: string, body: string | null, attachments: ChatMessageView["attachments"]) {
-    const at = new Date().toISOString();
-    const apply = (items: ConversationListItem[]) => sortItems(items.map((item) => (item.id === conversationId ? { ...item, last_message_at: at, last_message_preview: previewOf(body, attachments), unread_count: 0 } : item)));
+    if (!result.ok) return;
+    if (!sent) {
+      scheduleResync();
+      return;
+    }
+    const apply = (items: ConversationListItem[]) => sortItems(items.map(confirmedConversation));
     setActiveItems(apply);
+    setServerResults((items) => items ? apply(items) : items);
   }
 
   function optimistic(conversationId: string, clientId: string, body: string | null, attachments: ChatMessageView["attachments"]): ThreadMessage {
@@ -507,7 +520,6 @@ export function InboxClient({
   function sendText(conversationId: string, text: string, clientId = crypto.randomUUID()) {
     const local = optimistic(conversationId, clientId, text, []);
     pushLocal(conversationId, local);
-    bumpPreview(conversationId, text, []);
     void sendChatText({ conversationId, text, clientId }).then(
       (result) => settleLocal(conversationId, local.id, result),
       () => settleLocal(conversationId, local.id, { ok: false, message: "Se cortó la conexión. Reintentá." }),
@@ -520,7 +532,6 @@ export function InboxClient({
     const attachments = [type === "audio" ? { type } : { type, filename: reply.fileName ?? reply.title }];
     const local = { ...optimistic(conversationId, clientId, null, attachments), quickReplyId: reply.id } as ThreadMessage & { quickReplyId: string };
     pushLocal(conversationId, local);
-    bumpPreview(conversationId, null, attachments);
     void sendChatAttachment({ conversationId, quickReplyId: reply.id, clientId }).then(
       (result) => settleLocal(conversationId, local.id, result),
       () => settleLocal(conversationId, local.id, { ok: false, message: "Se cortó la conexión. Reintentá." }),
@@ -780,6 +791,7 @@ export function InboxClient({
               panelOpen={panelOpen}
               quickReplies={composerQuickReplies}
               now={now}
+              onAssistantReview={(review) => patchConversation(thread.detail.conversation.id, { assistant: review })}
             />
           </div>
         ) : selectedId && !missing.has(selectedId) ? (

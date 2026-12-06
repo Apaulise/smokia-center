@@ -3,8 +3,10 @@
 import { BookmarkPlus, Loader2, Send, Zap } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { AssistantPanel, type AssistantPanelState } from "@/components/leads/chats/assistant-panel";
 import { QuickRepliesPanel, type QuickReplyActions } from "@/components/leads/chats/quick-replies-panel";
 import { Button } from "@/components/ui/button";
+import type { AssistantResult } from "@/lib/chats/attention";
 import type { QuickReplyKind } from "@/lib/chats/db";
 import { fillQuickReply } from "@/lib/chats/inbox";
 import { matchQuickReplies, QUICK_REPLY_SECTIONS, sendableNoun, type QuickReplyView } from "@/lib/chats/quick-replies";
@@ -50,6 +52,8 @@ export function MessageComposer({
   quickReplies,
   participantName,
   participantHandle,
+  assistant,
+  onAssistantReview,
 }: {
   conversationId: string;
   /** Si viene, no se puede responder y es el motivo. */
@@ -60,6 +64,8 @@ export function MessageComposer({
   quickReplies: ComposerQuickReplies;
   participantName: string | null;
   participantHandle: string | null;
+  assistant?: AssistantPanelState;
+  onAssistantReview?: (review: AssistantResult) => void;
 }) {
   const [text, setText] = useState(() => drafts.get(conversationId) ?? "");
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -101,10 +107,19 @@ export function MessageComposer({
     if (showPicker) onOpen();
   }, [showPicker, onOpen]);
 
+  const assistantPanel = assistant ? (
+    <AssistantPanel conversationId={conversationId} state={assistant} onReview={onAssistantReview}
+      onApplyDraft={disabledReason || text.trim() ? undefined : (draft) => {
+        updateText(draft);
+        textarea.current?.focus();
+      }} />
+  ) : null;
+
   if (disabledReason) {
     return (
-      <div className="border-t border-lm-line px-4 py-3 text-[13px] text-lm-ink-2" role="status">
-        {disabledReason}
+      <div className="border-t border-lm-line px-4 py-3 text-[13px] text-lm-ink-2">
+        {assistantPanel}
+        <p role="status">{disabledReason}</p>
       </div>
     );
   }
@@ -174,6 +189,7 @@ export function MessageComposer({
 
   return (
     <div className="relative shrink-0 border-t border-lm-line bg-lm-surface px-3 py-2 sm:px-4 lg:bg-transparent lg:py-3">
+      {assistantPanel}
       {showPicker ? (
         <QuickRepliesPanel
           tab={activeTab}

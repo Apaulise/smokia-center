@@ -13,6 +13,16 @@ export const HUAWEI_MAAS_REASONING_EFFORT = "high" as const;
 
 export type MaasJsonSchema = Record<string, unknown>;
 
+export class MaasHttpError extends Error {
+  readonly status: number;
+
+  constructor(status: number, detail: string) {
+    super(`Huawei Cloud MaaS rechazó la consulta (${detail})`);
+    this.name = "MaasHttpError";
+    this.status = status;
+  }
+}
+
 /**
  * La consola y ejemplos de Huawei muestran la key de distintas formas. El
  * usuario puede copiar sólo el valor, `Bearer …` o incluso el header completo.
@@ -62,6 +72,7 @@ export interface MaasJsonParams {
   maxTokens?: number;
   temperature?: number;
   reasoningEffort?: "none" | "low" | "high" | "max";
+  signal?: AbortSignal;
 }
 
 /** Devuelve texto crudo; cada llamador lo valida con su schema Zod. */
@@ -71,6 +82,7 @@ export async function generateMaasJson(params: MaasJsonParams): Promise<string> 
 
   const response = await fetch(HUAWEI_MAAS_BASE, {
     method: "POST",
+    signal: params.signal,
     headers: {
       "content-type": "application/json",
       authorization: `Bearer ${apiKey}`,
@@ -106,7 +118,7 @@ export async function generateMaasJson(params: MaasJsonParams): Promise<string> 
   });
 
   if (!response.ok) {
-    throw new Error(`Huawei Cloud MaaS rechazó la consulta (${await maasErrorMessage(response)})`);
+    throw new MaasHttpError(response.status, await maasErrorMessage(response));
   }
 
   const body = (await response.json()) as {

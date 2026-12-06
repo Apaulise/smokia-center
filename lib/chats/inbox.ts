@@ -6,6 +6,7 @@
 
 import type { ChatMessageView, ConversationFilter, ConversationListItem } from "@/lib/chats/queries";
 import { OPEN_WINDOW_MS } from "@/lib/chats/window";
+import { attentionTags, automaticFollowUpDue } from "@/lib/chats/attention";
 
 /** A menos de esto se avisa que la ventana de 24 h se está por cerrar. */
 export const WINDOW_WARNING_MS = 2 * 60 * 60 * 1000;
@@ -45,6 +46,10 @@ export function followUpDue(followUpAt: string | null | undefined, now: number =
   return due <= endOfDay.getTime();
 }
 
+export function conversationFollowUpDue(item: ConversationListItem, now: number) {
+  return followUpDue(item.follow_up_at, now) || automaticFollowUpDue(item, now);
+}
+
 function normalize(value: string): string {
   return value
     .normalize("NFD")
@@ -56,7 +61,7 @@ function normalize(value: string): string {
 export function matchesSearch(item: ConversationListItem, term: string): boolean {
   const needle = normalize(term.replace(/^@/, ""));
   if (!needle) return true;
-  const haystack = normalize([item.participant_name, item.participant_handle, item.lead_name, ...(item.tags ?? [])].filter(Boolean).join(" "));
+  const haystack = normalize([item.participant_name, item.participant_handle, item.lead_name, ...attentionTags(item)].filter(Boolean).join(" "));
   return haystack.includes(needle);
 }
 
@@ -70,7 +75,7 @@ export type InboxView = {
 /** Los filtros de cliente sobre las conversaciones ya cargadas. `archivadas` viene filtrado del servidor. */
 export function filterItems(items: ConversationListItem[], view: InboxView, now: number = Date.now()): ConversationListItem[] {
   return items.filter((item) => {
-    if (view.tag && !(item.tags ?? []).includes(view.tag)) return false;
+    if (view.tag && !attentionTags(item).includes(view.tag)) return false;
     if (view.search && !matchesSearch(item, view.search)) return false;
     switch (view.filter) {
       case "sin_leer":
@@ -82,7 +87,7 @@ export function filterItems(items: ConversationListItem[], view: InboxView, now:
         return awaitingReply(item) && left > 0 && left <= WINDOW_FILTER_MS;
       }
       case "seguimiento":
-        return followUpDue(item.follow_up_at, now);
+        return conversationFollowUpDue(item, now);
       default:
         return true;
     }
@@ -101,7 +106,7 @@ export function filterCounts(items: ConversationListItem[], now: number = Date.n
     if (waiting) porResponder += 1;
     const left = openWindowLeft(item.last_inbound_at, now);
     if (waiting && left > 0 && left <= WINDOW_FILTER_MS) ventana += 1;
-    if (followUpDue(item.follow_up_at, now)) seguimiento += 1;
+    if (conversationFollowUpDue(item, now)) seguimiento += 1;
   }
   return { sin_leer: sinLeer, por_responder: porResponder, ventana, seguimiento };
 }
@@ -109,7 +114,7 @@ export function filterCounts(items: ConversationListItem[], now: number = Date.n
 /** Todas las etiquetas presentes en la bandeja, de la más usada a la menos. */
 export function tagsInUse(items: ConversationListItem[]): Array<{ tag: string; count: number }> {
   const counts = new Map<string, number>();
-  for (const item of items) for (const tag of item.tags ?? []) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  for (const item of items) for (const tag of attentionTags(item)) counts.set(tag, (counts.get(tag) ?? 0) + 1);
   return [...counts.entries()].map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
 }
 

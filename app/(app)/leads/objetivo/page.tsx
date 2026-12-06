@@ -1,6 +1,7 @@
 import { Target } from "lucide-react";
 import Link from "next/link";
 
+import { ChatAttention } from "@/components/leads/execution/chat-attention";
 import { DailyContactsChart } from "@/components/leads/execution/daily-contacts-chart";
 import { EditGoalButton } from "@/components/leads/execution/goal-form-dialog";
 import { MemberContribution } from "@/components/leads/team/member-contribution";
@@ -45,9 +46,18 @@ const CHAIN_ROWS: { key: keyof Chain; label: string }[] = [
  * contactos por día, con las tasas supuestas corrigiéndose solas con lo que
  * pasa de verdad. Ver `lib/leads/execution/`.
  */
-export default async function ObjetivoPage({ searchParams }: { searchParams: Promise<{ period?: string }> }) {
-  const { period: periodParam } = await searchParams;
+export default async function ObjetivoPage({ searchParams }: { searchParams: Promise<{ period?: string; attendedBy?: string }> }) {
+  const { period: periodParam, attendedBy } = await searchParams;
   const period: Period = periodParam === "7d" || periodParam === "90d" ? periodParam : "30d";
+  const periodTabs = (
+    <Segmented>
+      {(Object.keys(PERIODS) as Period[]).map((key) => (
+        <SegmentedLink key={key} href={`/leads/objetivo?period=${key}${typeof attendedBy === "string" ? `&attendedBy=${encodeURIComponent(attendedBy)}` : ""}`} active={key === period}>
+          {key}
+        </SegmentedLink>
+      ))}
+    </Segmented>
+  );
 
   // Con equipo manda la meta compartida y las tasas se ajustan con los datos de
   // los dos (Plan §1.23); sin equipo, la versión personal de siempre (§1.22).
@@ -61,7 +71,8 @@ export default async function ObjetivoPage({ searchParams }: { searchParams: Pro
       <>
         <HeaderBar breadcrumb="Gestor de Leads / Objetivo" />
         <div className="px-6 py-8 lg:px-8">
-          <PageHeading eyebrow={team ? "OBJETIVO DE EQUIPO" : "CADENA DE EJECUCIÓN"} title="Objetivo" />
+          <PageHeading eyebrow={team ? "OBJETIVO DE EQUIPO" : "CADENA DE EJECUCIÓN"} title="Objetivo" action={periodTabs} />
+          <div className="mt-8"><ChatAttention period={period} member={attendedBy} /></div>
           <div className="mt-8">
             <EmptyState
               icon={<Target className="size-5" strokeWidth={1.5} />}
@@ -112,13 +123,7 @@ export default async function ObjetivoPage({ searchParams }: { searchParams: Pro
           }`}
           action={
             <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-              <Segmented>
-                {(Object.keys(PERIODS) as Period[]).map((key) => (
-                  <SegmentedLink key={key} href={`/leads/objetivo?period=${key}`} active={key === period}>
-                    {key}
-                  </SegmentedLink>
-                ))}
-              </Segmented>
+              {periodTabs}
               <EditGoalButton initial={goal} label="Editar objetivo" />
             </div>
           }
@@ -151,6 +156,8 @@ export default async function ObjetivoPage({ searchParams }: { searchParams: Pro
             delta={`de ${money(goal.monthlyRevenueTarget, goal.currency)}${month.revenueEstimated ? " · estimada" : ""}`}
           />
         </KpiRow>
+
+        <ChatAttention period={period} member={attendedBy} />
 
         {team ? (
           <Section

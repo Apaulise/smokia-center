@@ -24,14 +24,14 @@ const ERRORS = {
   not_allowed: "Esta cuenta no tiene acceso a ALTAB.",
 } as const;
 
-export function LoginScreen({ next, error }: { next: string; error: keyof typeof ERRORS | null }) {
+export function LoginScreen({ next, error, existingAccountOnly = false }: { next: string; error: keyof typeof ERRORS | null; existingAccountOnly?: boolean }) {
   const [mode, setMode] = useState<Mode>("sign-in");
   const copy = COPY[mode];
 
   return (
     <AuthShell title={copy.title} description={copy.description}>
       <div className="flex flex-col gap-4">
-        <EmailSignInForm next={next} mode={mode} onModeChange={setMode} />
+        <EmailSignInForm next={next} mode={mode} onModeChange={setMode} existingAccountOnly={existingAccountOnly} />
         <div className="flex items-center gap-3 text-xs text-lm-ink-3">
           <span className="h-px flex-1 bg-lm-line" />
           o continuá con

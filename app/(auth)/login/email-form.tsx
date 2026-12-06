@@ -26,10 +26,12 @@ export function EmailSignInForm({
   next,
   mode,
   onModeChange,
+  existingAccountOnly = false,
 }: {
   next: string;
   mode: Mode;
   onModeChange: (mode: Mode) => void;
+  existingAccountOnly?: boolean;
 }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
@@ -82,12 +84,12 @@ export function EmailSignInForm({
             mode === "sign-in" ? (
               <span className="flex items-center justify-between">
                 Contraseña
-                <Link
+                {!existingAccountOnly ? <Link
                   href="/recuperar"
                   className="text-[12px] font-normal text-lm-ink-3 underline-offset-4 hover:text-lm-ink hover:underline"
                 >
                   ¿Olvidaste tu contraseña?
-                </Link>
+                </Link> : null}
               </span>
             ) : (
               "Contraseña"
@@ -116,7 +118,7 @@ export function EmailSignInForm({
         <p className="mt-3 text-[13px] text-lm-success">Cuenta creada. Confirmá el mail que te llegó para poder ingresar.</p>
       ) : null}
 
-      <button
+      {!existingAccountOnly ? <button
         type="button"
         onClick={() => {
           onModeChange(mode === "sign-in" ? "sign-up" : "sign-in");
@@ -126,7 +128,7 @@ export function EmailSignInForm({
         className="mt-4 text-[13px] text-lm-ink-2 underline-offset-4 hover:text-lm-ink hover:underline"
       >
         {mode === "sign-in" ? "¿No tenés cuenta? Crear cuenta" : "¿Ya tenés cuenta? Ingresar"}
-      </button>
+      </button> : null}
     </div>
   );
 }

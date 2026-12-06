@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "dev:pilot": "node scripts/dev-chat-pilot.mjs",
     "build": "next build",
     "build:verify": "node scripts/build-verify.mjs",
     "start": "next start",
