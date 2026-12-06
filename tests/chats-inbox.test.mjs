@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { attentionTags, suggestedFollowUpAt } from "../lib/chats/attention.ts";
-import { CHAT_PILOT_HUB_PATH, chatPilotAccess, evaluatePilotChat, pilotAutoReplyDecision, pilotContextGap, pilotMeetingOpportunity, pilotRevision, pilotTrialCanReview, pilotUnattendedInbound, resolvePilotContext } from "../lib/chats/pilot.ts";
+import { CHAT_PILOT_HUB_PATH, chatPilotAccess, evaluatePilotChat, pilotAutoReplyDecision, pilotContextGap, pilotInvitationAcknowledged, pilotMeetingOpportunity, pilotRevision, pilotTrialCanReview, pilotUnattendedInbound, resolvePilotContext } from "../lib/chats/pilot.ts";
 import { pilotTrainingCriteria } from "../lib/chats/pilot-training.ts";
 import { buildPilotHistoryExamples, selectPilotHistoryExamples, summarizePilotReplyStyle } from "../lib/chats/pilot-history.ts";
 import {
@@ -32,6 +32,14 @@ test("el envío automático queda acotado a un chat y deriva la coordinación al
   assert.equal(pilotAutoReplyDecision({ ...review, draft: "Ya te agendé para mañana." }, turn, NOW), "handoff");
   assert.equal(pilotAutoReplyDecision({ ...review, draft: "Mirá https://example.test" }, turn, NOW), "handoff");
   assert.equal(pilotAutoReplyDecision(review, { ...turn, inbound: { ...inbound, body: "Por favor no me escriban más." } }, NOW), "skipped");
+});
+
+test("recibir una invitación conserva la agenda sin pedir intervención otra vez", () => {
+  const inbound = { direction: "IN", body: "Perfecto me llegó gracias", occurred_at: hoursAgo(1), attachmentTypes: [] };
+  assert.equal(pilotInvitationAcknowledged(inbound.body, "Listo, te mandé la invitación para el viernes."), true);
+  assert.equal(pilotInvitationAcknowledged("Perfecto, ¿me llegó al mail correcto?", "Te mandé la invitación"), false);
+  assert.equal(pilotInvitationAcknowledged(inbound.body, "Te mandé la guía de automatización"), false);
+  assert.equal(pilotAutoReplyDecision({ decision: "wait", tags: ["negocio", "agenda"], draft: "" }, { inbound, alreadyAnswered: false }, NOW), "skipped");
 });
 
 function item(overrides = {}) {

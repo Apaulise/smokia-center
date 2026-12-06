@@ -2,7 +2,7 @@ import "server-only";
 
 import type { pilotProposal } from "@/lib/chats/assistant-review";
 import type { ChatsClient } from "@/lib/chats/db";
-import { pilotContextGap, pilotMeetingOpportunity, resolvePilotContext } from "@/lib/chats/pilot";
+import { pilotContextGap, pilotInvitationAcknowledged, pilotMeetingOpportunity, resolvePilotContext } from "@/lib/chats/pilot";
 import { type PilotConversation, type PilotMessage, type readPilotResource } from "@/lib/chats/pilot-data";
 import { selectPilotHistoryExamples } from "@/lib/chats/pilot-history";
 import { readPilotHumanHistory } from "@/lib/chats/pilot-history-data";
@@ -42,8 +42,12 @@ export function finalizePilotReview(
 ) {
   const attachmentOnly = latest?.direction === "IN" && !latest.body?.trim() && latest.attachmentTypes.length > 0;
   const resolved = resolvePilotContext(review, input.contextoIncompleto, attachmentOnly);
-  const result = turn?.alreadyAnswered && resolved.decision === "reply"
-    ? { ...resolved, decision: "wait" as const, draft: "" }
+  const receivedInvitation = latest?.direction === "IN" && pilotInvitationAcknowledged(latest.body, turn?.previousOutbound);
+  const result = receivedInvitation || (turn?.alreadyAnswered && resolved.decision === "reply")
+    ? { ...resolved, decision: "wait" as const, draft: "", ...(receivedInvitation ? {
+      reason: "El contacto confirmó que recibió la invitación. La reunión ya está coordinada.", meetingEvidence: null,
+      tags: [...new Set([...resolved.tags, "agenda" as const])],
+    } : {}) }
     : resolved;
   return {
     ...result, revision, criteriaUsed: input.criteriosValidados.length,

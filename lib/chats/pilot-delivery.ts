@@ -14,9 +14,10 @@ export async function deliverPilotReply(
   turn: { inbound: PilotMessage; alreadyAnswered: boolean },
   review: PilotReview,
   holdForTeam: boolean,
+  confirmActive?: () => Promise<boolean>,
 ): Promise<PilotDelivery> {
-  if (holdForTeam && review.decision !== "close") return "waiting_for_team";
   const decision = pilotAutoReplyDecision(review, turn, Date.now());
+  if (holdForTeam && decision !== "skipped") return "waiting_for_team";
   if (decision !== "send") return decision;
 
   const [conversation, inbound, secret] = await Promise.all([
@@ -37,6 +38,7 @@ export async function deliverPilotReply(
     if (latest?.id !== expected || latest.direction !== "incoming" || replyWindow(turn.inbound.occurred_at).state !== "open") {
       return "skipped";
     }
+    if (confirmActive && !await confirmActive()) return "skipped";
     const sent = await sendMessage(key, thread, {
       accountId: account.zernio_account_id,
       message: review.draft,

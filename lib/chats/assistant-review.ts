@@ -3,6 +3,7 @@ import "server-only";
 import { z } from "zod";
 
 import { PILOT_DECISIONS } from "@/lib/chats/pilot";
+import { PILOT_PLAYBOOK } from "@/lib/chats/pilot-training";
 import { generateMaasJson } from "@/lib/huawei-maas/client";
 import { getSalesOS } from "@/lib/leads/ai/sales-os";
 
@@ -73,7 +74,7 @@ export function pilotModelRequest(input: unknown) {
   const salesGuide = getSalesOS().split(/(?=^## \d+\.)/m)
     .filter((section) => pilotSections.has(Number(section.match(/^## (\d+)\./)?.[1]))).join("\n");
   return {
-    system: `${salesGuide}\n\n${pilotTask}`,
+    system: `${salesGuide}\n\n${pilotTask}\n\n## Casos de entrenamiento\n${PILOT_PLAYBOOK.map((rule) => `- ${rule}`).join("\n")}`,
     prompt: JSON.stringify(input),
     schema: {
       ...schema,

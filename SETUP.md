@@ -61,6 +61,14 @@ La memoria histórica lee la cuenta de Instagram con los permisos del usuario y 
 
 Para la prueba automática de un chat, configurá `CHAT_PILOT_TRIAL_CHAT_ID` con el ID de esa conversación en `.env.local`. Mientras el hilo está abierto y visible en el piloto, se analiza el último DM elegible y los que entren después. Si se detecta una posible reunión, el panel muestra la evidencia citada del último mensaje. Los adjuntos sin texto quedan en revisión de contexto. Los criterios guardados en ese mismo chat se usan en las siguientes evaluaciones del ensayo.
 
+### Piloto en el CRM publicado
+
+El puente del Hub usa una configuración cifrada en `settings` del dueño de la cuenta y queda acotado al chat indicado por `CHAT_PILOT_TRIAL_CHAT_ID`. Para preparar el Hub, ejecutá `npm run instagram:pilot -- observe "../Altab AI Hub/.env"` desde el CRM. Si `NEXT_PUBLIC_APP_URL` apunta al entorno local, definí `CHAT_PILOT_HOSTED_CRM_URL` con la URL HTTPS publicada. La configuración usa la clave administrativa de Supabase, o `CHAT_PILOT_CONFIG_WRITE_KEY` si la indicás para este comando.
+
+Recreá el servicio `api` del Hub con su Compose habitual y verificá el chat en modo observación. Activá con `npm run instagram:pilot -- auto` cuando quieras habilitar respuestas a los nuevos DMs. `npm run instagram:pilot -- observe` vuelve a dejar solo análisis y borradores, y `npm run instagram:pilot -- off` apaga el puente. Ambos cambios se aplican sin volver a desplegar. `npm run instagram:pilot -- status` verifica el modo. Un envío que Zernio ya aceptó queda registrado en Instagram.
+
+El Hub debe permanecer en ejecución. Corré una sola instancia de este piloto sobre el mismo chat. En producción se aplican los casos de entrenamiento anonimizados del código y los ejemplos recuperados del historial humano de la cuenta. Las correcciones locales escritas en disco siguen disponibles en `dev:pilot`.
+
 Para el ensayo en segundo plano, configurá `CHAT_PILOT_HUB_TOKEN` con el token compartido del Hub y `CHAT_PILOT_HUB_READ_KEY` con la credencial de Supabase para el puente local. El puente acepta únicamente el chat configurado y realiza lecturas de Supabase. El Hub guarda las tareas, sus resultados y los avisos de reunión. Mantené el servidor local del CRM y el Hub en ejecución. Las correcciones se siguen guardando desde Chats.
 
 > **`SUPABASE_SERVICE_ROLE_KEY` saltea RLS.** Nunca prefijarla con `NEXT_PUBLIC_`, nunca importarla desde un componente.

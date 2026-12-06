@@ -56,11 +56,12 @@ export function pilotAutoReplyEnabled(chatId: string, inboundAt: string) {
 }
 
 export function pilotAutoReplyDecision(
-  review: Pick<PilotReview, "decision" | "tags" | "draft">,
+  review: Pick<PilotReview, "decision" | "tags" | "draft" | "meetingEvidence">,
   turn: { alreadyAnswered: boolean; inbound: { direction: string; body: string | null; occurred_at: string; attachmentTypes: readonly string[] } },
   now: number,
 ): "send" | "handoff" | "skipped" {
   if (review.decision === "close") return "skipped";
+  if (review.decision === "wait" && !review.meetingEvidence) return "skipped";
   if (review.tags.includes("agenda")) return "handoff";
   const { inbound } = turn;
   if (turn.alreadyAnswered || inbound.direction !== "IN" || replyWindow(inbound.occurred_at, now).state !== "open") return "skipped";
@@ -71,6 +72,15 @@ export function pilotAutoReplyDecision(
     return "handoff";
   }
   return "send";
+}
+
+export function pilotInvitationAcknowledged(incoming: string | null | undefined, previousOutbound: string | null | undefined) {
+  if (!incoming || !previousOutbound) return false;
+  const normalize = (text: string) => text.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+  const invitation = /(?:\b(?:mande|mandamos|envie|enviamos|paso|comparti|compartimos)\b.{0,45}\b(?:invitacion|evento)\b|\b(?:invitacion|evento)\b.{0,20}\b(?:enviad[oa]|mandad[oa])\b)/u;
+  const acknowledgment = /^(?:(?:perfecto|dale|genial|listo|buenisimo|excelente|ok) )?(?:me llego|me acaba de llegar|la recibi|lo recibi|confirmo recepcion)(?: gracias| muchas gracias)?$/u;
+  return !/[?¿]/u.test(incoming) && invitation.test(normalize(previousOutbound)) && acknowledgment.test(normalize(incoming));
 }
 
 export function pilotTrialCanReview(chat: PilotSignals, latest: { direction: string; occurred_at: string } | undefined, now: number) {

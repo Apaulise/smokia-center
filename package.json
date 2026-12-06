@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "dev:pilot": "node scripts/dev-chat-pilot.mjs",
+    "instagram:pilot": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/instagram-hosted-pilot.mjs",
     "build": "next build",
     "build:verify": "node scripts/build-verify.mjs",
     "start": "next start",
