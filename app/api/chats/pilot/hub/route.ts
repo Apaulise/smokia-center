@@ -4,7 +4,7 @@ import { z } from "zod";
 import { pilotModelRequest, pilotProposal } from "@/lib/chats/assistant-review";
 import { asChats } from "@/lib/chats/db";
 import { isChatPilot, pilotAutoReplyEnabled, pilotRevision, pilotTrialChatIds, pilotUnattendedInbound } from "@/lib/chats/pilot";
-import { checkNewPilotConversation, pilotConversations, readPilotCandidates, readPilotMessages, readPilotResource } from "@/lib/chats/pilot-data";
+import { checkNewAutomatedConversation, pilotConversations, readPilotCandidates, readPilotMessages, readPilotResource } from "@/lib/chats/pilot-data";
 import { deliverPilotReply } from "@/lib/chats/pilot-delivery";
 import { HOSTED_PILOT_KEY, hostedPilotBinding, hostedPilotConfig, type HostedPilotConfig } from "@/lib/chats/pilot-hosted";
 import { finalizePilotReview, pilotReviewContext } from "@/lib/chats/pilot-review-context";
@@ -16,8 +16,8 @@ const messageId = z.uuid();
 const submission = z.object({ chatId: z.uuid().optional(), messageId, review: pilotProposal, holdForTeam: z.boolean().optional() });
 const ZERNIO_HEAD_START_MS = 25_000;
 
-function reply(data: unknown, status = 200) {
-  return Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+function reply(data: unknown, status = 200, headers?: Record<string, string>) {
+  return Response.json(data, { status, headers: { "Cache-Control": "no-store", ...headers } });
 }
 
 async function readScope(request: Request) {
@@ -89,9 +89,10 @@ async function readSnapshot(scope: Exclude<Awaited<ReturnType<typeof readScope>>
   const autoReply = Boolean(turn && scope.canAutoReply(chatId, turn.inbound.occurred_at));
   if (expectedId && (!turn || turn.inbound.id !== expectedId)) return reply(null, 409);
   if (newChatsFrom) {
-    const eligibility = await checkNewPilotConversation(db, account, chat, newChatsFrom, Boolean(expectedId));
+    if (!turn) return reply(null, 409);
+    const eligibility = await checkNewAutomatedConversation(db, account, chat, newChatsFrom, turn.inbound.occurred_at);
     if (eligibility === "unavailable") return reply(null, 503);
-    if (eligibility === "prior") return reply(null, expectedId ? 409 : 404);
+    if (eligibility === "excluded") return reply(null, 409);
   }
   if (!expectedId) {
     const ready = turn && (!autoReply || Date.now() - Date.parse(turn.inbound.occurred_at) >= ZERNIO_HEAD_START_MS);
@@ -128,7 +129,10 @@ export async function GET(request: Request) {
       return !autoReply || Date.now() - Date.parse(inboundAt) >= ZERNIO_HEAD_START_MS
         ? [{ chatId, messageId: id, autoReply }] : [];
     });
-    return error ? reply(null, 503) : reply(scope.newChatsFrom ? { items: ready, nextCursor } : ready);
+    if (error) return reply(null, 503);
+    return scope.newChatsFrom
+      ? reply({ items: ready, nextCursor }, 200, { "X-Altab-Instagram-Scope": "automated-new-chats" })
+      : reply(ready);
   }
   const snapshot = await readSnapshot(scope, expected, params.get("chat"));
   if (snapshot instanceof Response) return snapshot;

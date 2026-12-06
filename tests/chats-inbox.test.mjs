@@ -5,6 +5,7 @@ import { attentionTags, suggestedFollowUpAt } from "../lib/chats/attention.ts";
 import { CHAT_PILOT_HUB_PATH, chatPilotAccess, evaluatePilotChat, pilotAutoReplyDecision, pilotContextGap, pilotInvitationAcknowledged, pilotMeetingOpportunity, pilotRevision, pilotTrialCanReview, pilotUnattendedInbound, resolvePilotContext } from "../lib/chats/pilot.ts";
 import { pilotTrainingCriteria } from "../lib/chats/pilot-training.ts";
 import { hostedPilotConfig, matchesNewChatCutoff } from "../lib/chats/pilot-hosted.ts";
+import { isZernioAutomationReply } from "../lib/chats/zernio.ts";
 import { buildPilotHistoryExamples, selectPilotHistoryExamples, summarizePilotReplyStyle } from "../lib/chats/pilot-history.ts";
 
 test("el alcance de producción conserva el piloto anterior y exige un corte para chats nuevos", () => {
@@ -39,6 +40,23 @@ import { downmix, encodeWav, resample } from "../lib/chats/wav.ts";
 
 const NOW = Date.parse("2026-11-14T18:00:00Z");
 const hoursAgo = (h) => new Date(NOW - h * 3_600_000).toISOString();
+
+test("solo un DM anterior de una automatización de Zernio habilita el siguiente mensaje", () => {
+  const evidence = { direction: "outgoing", sentVia: "workflow", sentAt: hoursAgo(2), deliveryStatus: "sent" };
+  const isEligible = (patch = {}) => isZernioAutomationReply({ ...evidence, ...patch }, hoursAgo(24), hoursAgo(1));
+  assert.equal(isEligible(), true);
+  assert.equal(isEligible({ sentVia: "comment_automation" }), true);
+  assert.equal(isEligible({ sentVia: "sequence" }), true);
+  assert.equal(isEligible({ sentVia: "broadcast" }), false);
+  assert.equal(isEligible({ sentVia: "api" }), false);
+  assert.equal(isEligible({ sentVia: "human" }), false);
+  assert.equal(isEligible({ sentVia: null }), false);
+  assert.equal(isEligible({ direction: "incoming" }), false);
+  assert.equal(isEligible({ deliveryStatus: "failed" }), false);
+  assert.equal(isEligible({ isDeleted: true }), false);
+  assert.equal(isEligible({ sentAt: hoursAgo(25) }), false);
+  assert.equal(isEligible({ sentAt: hoursAgo(0.9) }), false);
+});
 
 test("el envío automático queda acotado a un chat y deriva la coordinación al equipo", () => {
   const inbound = { direction: "IN", body: "Quiero automatizar las consultas de mi negocio.", occurred_at: hoursAgo(1), attachmentTypes: [] };

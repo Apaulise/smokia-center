@@ -267,15 +267,37 @@ const messagesSchema = z.looseObject({
 
 export type ZernioListedMessage = z.infer<typeof messagesSchema>["messages"][number];
 
+export function isZernioAutomationSource(source: string | null | undefined) {
+  return source === "workflow" || source === "comment_automation" || source === "sequence";
+}
+
+export function isZernioAutomationReply(
+  message: ZernioListedMessage, cutoff: string, inboundAt: string,
+) {
+  const sentAt = Date.parse(message.sentAt ?? message.createdAt ?? "");
+  return message.direction === "outgoing" && isZernioAutomationSource(message.sentVia)
+    && !message.isDeleted && message.deliveryStatus !== "failed" && message.deliveryStatus !== "deleted"
+    && sentAt >= Date.parse(cutoff) && sentAt <= Date.parse(inboundAt);
+}
+
+export async function listMessagePage(
+  apiKey: string,
+  conversationId: string,
+  params: { accountId: string; limit?: number; sortOrder?: "asc" | "desc"; cursor?: string },
+) {
+  const json = await request(apiKey, "GET", `/inbox/conversations/${encodeURIComponent(conversationId)}/messages`, {
+    query: { accountId: params.accountId, limit: params.limit ?? 100, sortOrder: params.sortOrder ?? "desc", cursor: params.cursor },
+  });
+  const { messages, pagination } = parse(messagesSchema, json, "los mensajes");
+  return { messages, nextCursor: pagination?.hasMore ? pagination.nextCursor ?? null : null };
+}
+
 export async function listMessages(
   apiKey: string,
   conversationId: string,
   params: { accountId: string; limit?: number; sortOrder?: "asc" | "desc" },
 ): Promise<ZernioListedMessage[]> {
-  const json = await request(apiKey, "GET", `/inbox/conversations/${encodeURIComponent(conversationId)}/messages`, {
-    query: { accountId: params.accountId, limit: params.limit ?? 100, sortOrder: params.sortOrder ?? "desc" },
-  });
-  return parse(messagesSchema, json, "los mensajes").messages;
+  return (await listMessagePage(apiKey, conversationId, params)).messages;
 }
 
 const sendSchema = z.looseObject({

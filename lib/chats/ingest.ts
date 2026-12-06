@@ -24,6 +24,7 @@ import type {
   MessageOrigin,
 } from "@/lib/chats/db";
 import {
+  isZernioAutomationSource,
   listConversations,
   listMessages,
   ZernioError,
@@ -341,7 +342,8 @@ function handleFromConversation(listed: ZernioConversation): string | null {
 }
 
 function listedOrigin(message: ZernioListedMessage): MessageOrigin {
-  return message.direction === "incoming" ? "CLIENTE" : "HISTORIAL";
+  if (message.direction === "incoming") return "CLIENTE";
+  return isZernioAutomationSource(message.sentVia) ? "AUTOMATIZACION" : "HISTORIAL";
 }
 
 function listedRow(account: AccountContext, conversationId: string, message: ZernioListedMessage): MessageInsert | null {
