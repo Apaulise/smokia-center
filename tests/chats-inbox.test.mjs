@@ -4,7 +4,26 @@ import { test } from "node:test";
 import { attentionTags, suggestedFollowUpAt } from "../lib/chats/attention.ts";
 import { CHAT_PILOT_HUB_PATH, chatPilotAccess, evaluatePilotChat, pilotAutoReplyDecision, pilotContextGap, pilotInvitationAcknowledged, pilotMeetingOpportunity, pilotRevision, pilotTrialCanReview, pilotUnattendedInbound, resolvePilotContext } from "../lib/chats/pilot.ts";
 import { pilotTrainingCriteria } from "../lib/chats/pilot-training.ts";
+import { hostedPilotConfig, matchesNewChatCutoff } from "../lib/chats/pilot-hosted.ts";
 import { buildPilotHistoryExamples, selectPilotHistoryExamples, summarizePilotReplyStyle } from "../lib/chats/pilot-history.ts";
+
+test("el alcance de producción conserva el piloto anterior y exige un corte para chats nuevos", () => {
+  const previous = { mode: "auto", token: "a".repeat(32), accountId: "068bf852-5238-41b3-bc0f-075f93513342",
+    chatId: "068bf852-5238-41b3-bc0f-075f93513343", autoFrom: "2026-12-06T03:00:00Z" };
+  assert.equal(hostedPilotConfig.parse(previous).scope, "single");
+  assert.equal(hostedPilotConfig.safeParse({ ...previous, scope: "new_chats" }).success, false);
+  assert.equal(hostedPilotConfig.parse({ ...previous, scope: "new_chats", newChatsFrom: previous.autoFrom }).scope, "new_chats");
+});
+
+test("el corte excluye hilos previos aunque reciban otro DM o se importen después", () => {
+  const cutoff = "2026-12-06T03:00:00Z";
+  const before = "2026-12-06T02:59:59Z";
+  const after = "2026-12-06T03:01:00Z";
+  assert.equal(matchesNewChatCutoff(cutoff, after, after), true);
+  assert.equal(matchesNewChatCutoff(cutoff, before, after), false);
+  assert.equal(matchesNewChatCutoff(cutoff, after, before), false);
+  assert.equal(matchesNewChatCutoff(cutoff, after, undefined), false);
+});
 import {
   applyConversationChange,
   awaitingReply,

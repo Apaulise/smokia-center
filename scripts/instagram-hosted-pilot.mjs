@@ -7,9 +7,14 @@ import { createClient } from "@supabase/supabase-js";
 import { decrypt, encrypt } from "../lib/crypto.ts";
 import { HOSTED_PILOT_KEY, hostedPilotBinding, hostedPilotConfig } from "../lib/chats/pilot-hosted.ts";
 
-const [mode = "status", hubEnvPath] = process.argv.slice(2);
-if (!["status", "off", "observe", "auto"].includes(mode) || (hubEnvPath && mode !== "observe")) {
-  throw new Error("Uso: npm run instagram:pilot -- status|off|observe|auto. Observe admite la ruta opcional al .env privado del Hub.");
+const [mode = "status", ...options] = process.argv.slice(2);
+const requestedScope = options.includes("--all-new") ? "new_chats" : options.includes("--single") ? "single" : undefined;
+const positional = options.filter((argument) => !argument.startsWith("--"));
+const [hubEnvPath] = positional;
+if (!["status", "off", "observe", "auto"].includes(mode) || positional.length > 1 ||
+    options.filter((argument) => argument.startsWith("--")).length !== Number(Boolean(requestedScope)) ||
+    ((hubEnvPath || requestedScope) && mode !== "observe" && mode !== "auto")) {
+  throw new Error("Uso: npm run instagram:pilot -- status|off|observe|auto [--all-new|--single] [ruta al .env del Hub].");
 }
 
 const env = { ...parseEnv(readFileSync(".env.local", "utf8")), ...process.env };
@@ -35,9 +40,14 @@ if (current && (current.chatId !== chat.id || current.accountId !== account.id))
   throw new Error("Ya hay un piloto configurado para otro chat de esa cuenta.");
 }
 if (mode === "auto" && !current) throw new Error("Configurá primero el puente en modo observe.");
+const scope = requestedScope ?? current?.scope ?? "single";
+const scopeChanged = current?.scope !== scope;
+const now = new Date().toISOString();
 const next = mode === "status" ? current : hostedPilotConfig.parse({
   mode, token: current?.token ?? randomBytes(32).toString("base64url"), accountId: account.id, chatId: chat.id,
-  autoFrom: current?.mode === "auto" && mode === "auto" ? current.autoFrom : new Date().toISOString(),
+  scope,
+  newChatsFrom: scope === "new_chats" ? (scopeChanged ? now : current.newChatsFrom) : undefined,
+  autoFrom: current?.mode === "auto" && mode === "auto" && !scopeChanged ? current.autoFrom : now,
 });
 
 if (mode !== "status") {
@@ -51,11 +61,13 @@ if (hubEnvPath) {
   let file = readFileSync(hubEnvPath, "utf8");
   for (const [name, value] of Object.entries({ ALTAB_INSTAGRAM_PILOT_CRM_URL: url.origin,
     ALTAB_INSTAGRAM_PILOT_CRM_OWNER_ID: account.owner_id, ALTAB_INSTAGRAM_PILOT_TOKEN: next.token,
-    ALTAB_INSTAGRAM_PILOT_CHAT_ID: chat.id, ALTAB_INSTAGRAM_PILOT_CHAT_IDS: "" })) {
+    ALTAB_INSTAGRAM_PILOT_CHAT_ID: chat.id, ALTAB_INSTAGRAM_PILOT_CHAT_IDS: "",
+    ALTAB_INSTAGRAM_PILOT_DISCOVER_NEW_CHATS: next.scope === "new_chats" ? "1" : "" })) {
     const pattern = new RegExp(`^${name}=[^\\r\\n]*`, "m");
     file = pattern.test(file) ? file.replace(pattern, () => `${name}=${value}`) : `${file.trimEnd()}\n${name}=${value}\n`;
   }
   writeFileSync(hubEnvPath, file);
 }
-console.log(JSON.stringify({ mode: next?.mode ?? "off", account: account.handle, contact: chat.participant_handle,
+console.log(JSON.stringify({ mode: next?.mode ?? "off", scope: next?.scope ?? "single", account: account.handle,
+  ...(next?.scope === "new_chats" ? { newChatsFrom: next.newChatsFrom, autoFrom: next.autoFrom } : { contact: chat.participant_handle }),
   hubConfigured: Boolean(hubEnvPath) }));

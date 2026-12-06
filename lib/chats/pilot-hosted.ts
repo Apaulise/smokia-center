@@ -9,6 +9,13 @@ export const hostedPilotConfig = z.object({
   accountId: z.uuid(),
   chatId: z.uuid(),
   autoFrom: z.iso.datetime({ offset: true }),
-});
+  scope: z.enum(["single", "new_chats"]).default("single"),
+  newChatsFrom: z.iso.datetime({ offset: true }).optional(),
+}).refine((config) => config.scope !== "new_chats" || !!config.newChatsFrom, { path: ["newChatsFrom"] });
 
 export type HostedPilotConfig = z.infer<typeof hostedPilotConfig>;
+
+export function matchesNewChatCutoff(cutoff: string, createdAt: string, firstMessageAt: string | null | undefined) {
+  const start = Date.parse(cutoff);
+  return Date.parse(createdAt) >= start && Date.parse(firstMessageAt ?? "") >= start;
+}

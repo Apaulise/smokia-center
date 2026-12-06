@@ -4,7 +4,7 @@ import { z } from "zod";
 import { pilotModelRequest, pilotProposal } from "@/lib/chats/assistant-review";
 import { asChats } from "@/lib/chats/db";
 import { isChatPilot, pilotAutoReplyEnabled, pilotRevision, pilotTrialChatIds, pilotUnattendedInbound } from "@/lib/chats/pilot";
-import { pilotConversations, readPilotCandidates, readPilotMessages, readPilotResource } from "@/lib/chats/pilot-data";
+import { checkNewPilotConversation, pilotConversations, readPilotCandidates, readPilotMessages, readPilotResource } from "@/lib/chats/pilot-data";
 import { deliverPilotReply } from "@/lib/chats/pilot-delivery";
 import { HOSTED_PILOT_KEY, hostedPilotBinding, hostedPilotConfig, type HostedPilotConfig } from "@/lib/chats/pilot-hosted";
 import { finalizePilotReview, pilotReviewContext } from "@/lib/chats/pilot-review-context";
@@ -66,23 +66,33 @@ async function readScope(request: Request) {
     : accounts.eq("handle", handle!)).maybeSingle();
   if (error) return reply(null, 503);
   if (!account) return reply(null, 404);
+  const newChatsFrom = hosted?.scope === "new_chats" ? hosted.newChatsFrom : undefined;
   const canAutoReply = (chatId: string, inboundAt: string) => hosted
-    ? hosted.mode === "auto" && chatId === hosted.chatId && Date.parse(inboundAt) >= Date.parse(hosted.autoFrom)
+    ? hosted.mode === "auto" && (newChatsFrom !== undefined || chatId === hosted.chatId)
+      && Date.parse(inboundAt) >= Date.parse(hosted.autoFrom)
     : pilotAutoReplyEnabled(chatId, inboundAt);
-  return { db, account, chatIds, canAutoReply, local, autoFrom: hosted?.autoFrom ?? process.env.CHAT_PILOT_AUTO_REPLY_FROM };
+  return { db, account, chatIds, canAutoReply, local, newChatsFrom,
+    autoFrom: newChatsFrom ?? hosted?.autoFrom ?? process.env.CHAT_PILOT_AUTO_REPLY_FROM };
 }
 
 async function readSnapshot(scope: Exclude<Awaited<ReturnType<typeof readScope>>, Response>, expectedId: string | null, requestedChat?: string | null) {
-  const { db, account, chatIds } = scope;
+  const { db, account, chatIds, newChatsFrom } = scope;
   const chatId = requestedChat ?? chatIds[0];
-  if (!chatIds.includes(chatId)) return reply(null, 404);
+  if (!z.uuid().safeParse(chatId).success || (!newChatsFrom && !chatIds.includes(chatId))) return reply(null, 404);
   const { data: chat, error: chatError } = await pilotConversations(db, account.id).eq("id", chatId).maybeSingle();
   if (chatError) return reply(null, 503);
   if (!chat) return reply(null, 404);
+  if (newChatsFrom && Date.parse(chat.created_at) < Date.parse(newChatsFrom)) return reply(null, expectedId ? 409 : 404);
   const { messages, error: messageError } = await readPilotMessages(db, chat.id, expectedId ? 24 : 8);
   if (messageError) return reply(null, 503);
   const turn = pilotUnattendedInbound(chat, messages, Date.now());
   const autoReply = Boolean(turn && scope.canAutoReply(chatId, turn.inbound.occurred_at));
+  if (expectedId && (!turn || turn.inbound.id !== expectedId)) return reply(null, 409);
+  if (newChatsFrom) {
+    const eligibility = await checkNewPilotConversation(db, account, chat, newChatsFrom, Boolean(expectedId));
+    if (eligibility === "unavailable") return reply(null, 503);
+    if (eligibility === "prior") return reply(null, expectedId ? 409 : 404);
+  }
   if (!expectedId) {
     const ready = turn && (!autoReply || Date.now() - Date.parse(turn.inbound.occurred_at) >= ZERNIO_HEAD_START_MS);
     return reply({ chatId, messageId: ready ? turn.inbound.id : null, autoReply });
@@ -108,13 +118,17 @@ export async function GET(request: Request) {
   const scope = await readScope(request);
   if (scope instanceof Response) return scope;
   if (params.get("candidates") === "1") {
-    const { candidates, error } = await readPilotCandidates(scope.db, scope.account.id, scope.chatIds, Date.now());
+    const cursor = params.get("cursor");
+    if (cursor !== null && (!scope.newChatsFrom || !z.uuid().safeParse(cursor).success)) return reply(null, 400);
+    const { candidates, error, nextCursor } = await readPilotCandidates(
+      scope.db, scope.account.id, scope.chatIds, Date.now(), scope.newChatsFrom, cursor ?? undefined,
+    );
     const ready = candidates.flatMap(({ chatId, messageId: id, inboundAt }) => {
       const autoReply = scope.canAutoReply(chatId, inboundAt);
       return !autoReply || Date.now() - Date.parse(inboundAt) >= ZERNIO_HEAD_START_MS
         ? [{ chatId, messageId: id, autoReply }] : [];
     });
-    return error ? reply(null, 503) : reply(ready);
+    return error ? reply(null, 503) : reply(scope.newChatsFrom ? { items: ready, nextCursor } : ready);
   }
   const snapshot = await readSnapshot(scope, expected, params.get("chat"));
   if (snapshot instanceof Response) return snapshot;
@@ -140,6 +154,7 @@ export async function POST(request: Request) {
     scope.local ? undefined : async () => {
       const current = await readScope(request);
       return !(current instanceof Response) && current.account.id === scope.account.id
+        && current.newChatsFrom === scope.newChatsFrom
         && current.canAutoReply(snapshot.chatId, snapshot.turn.inbound.occurred_at);
     });
   return reply({ ...review, delivery, meetingEvidence: holdForTeam || !review.tags.includes("agenda") ? null : review.meetingEvidence });
