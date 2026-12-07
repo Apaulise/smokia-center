@@ -1,7 +1,7 @@
 /** Respuesta inmediata mientras Next carga el próximo panel del gestor. */
 export default function LeadsLoading() {
   return (
-    <div className="animate-pulse" role="status" aria-label="Cargando panel">
+    <div className="motion-safe:animate-pulse" role="status" aria-label="Cargando panel">
       <div className="h-14 border-b border-lm-line" />
       <div className="flex flex-col gap-7 px-6 py-8 lg:px-8">
         <div className="space-y-3">

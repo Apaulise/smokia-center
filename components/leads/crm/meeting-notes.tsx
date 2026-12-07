@@ -3,9 +3,12 @@ import { CalendarDays, ChevronDown } from "lucide-react";
 import { Markdown } from "@/components/brand/markdown";
 import { ButtonExternalLink, ButtonLink } from "@/components/ui/button";
 import { Section } from "@/components/ui/section";
+import { getTaskPeople } from "@/lib/crm/queries";
 import { fathomLink, meetingActionItems, meetingStages, type MeetingContext } from "@/lib/fathom/model";
+import { listMeetingBriefs } from "@/lib/fathom/project-brief-queries";
 import { listMeetingNotes } from "@/lib/fathom/queries";
 import { getFathomKeyStatus } from "@/lib/settings/queries";
+import { FathomProjectBriefEditor } from "./fathom-project-brief-editor";
 import { ImportFathomMeeting } from "./import-fathom-meeting";
 
 const formatDate = new Intl.DateTimeFormat("es-AR", {
@@ -16,6 +19,10 @@ export async function MeetingNotes({ context }: { context: MeetingContext }) {
   const [{ notes, error, missing }, { configured }] = await Promise.all([
     listMeetingNotes(context), getFathomKeyStatus(),
   ]);
+  const hasDiagnosis = notes.some((note) => note.stage === "diagnosis");
+  const [projectBriefs, assignment] = hasDiagnosis
+    ? await Promise.all([listMeetingBriefs(context), getTaskPeople()])
+    : [null, null];
 
   return (
     <Section title="Minutas de reuniones" className="min-w-0 border-t border-lm-line pt-4"
@@ -38,7 +45,7 @@ export async function MeetingNotes({ context }: { context: MeetingContext }) {
                   const url = fathomLink(note.fathom_url);
                   const items = meetingActionItems.safeParse(note.action_items);
                   return (
-                    <details key={note.id} className="group min-w-0 rounded-lm-md border border-lm-line bg-lm-ink/3">
+                    <details key={note.id} id={`minuta-${note.id}`} className="group min-w-0 scroll-mt-20 rounded-lm-md border border-lm-line bg-lm-ink/3">
                       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-sm text-lm-ink [&::-webkit-details-marker]:hidden">
                         <CalendarDays className="size-4 shrink-0 text-lm-signal-text" aria-hidden />
                         <span className="min-w-0 flex-1 wrap-anywhere">
@@ -57,7 +64,16 @@ export async function MeetingNotes({ context }: { context: MeetingContext }) {
                             </ul>
                           </div>
                         ) : null}
-                        {url ? <ButtonExternalLink href={url} className="w-fit" variant="ghost">Abrir en Fathom</ButtonExternalLink> : null}
+                        <div className="flex flex-wrap gap-2">
+                          {url ? <ButtonExternalLink href={url} className="w-fit" variant="ghost">Abrir en Fathom</ButtonExternalLink> : null}
+                          {note.stage === "diagnosis" && projectBriefs ? (
+                            projectBriefs.available && assignment ? (
+                              <FathomProjectBriefEditor noteId={note.id} meetingTitle={note.title} initial={projectBriefs.briefs.get(note.id)}
+                                canConfirm={Boolean(note.client_id)} people={assignment.people}
+                                conversionHref={context.kind === "lead" ? `/leads/${context.id}#estado-cliente` : undefined} />
+                            ) : <p className="self-center text-xs text-lm-ink-2">No se pudo cargar el brief de la minuta.</p>
+                          ) : null}
+                        </div>
                       </div>
                     </details>
                   );

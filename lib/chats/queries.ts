@@ -229,7 +229,7 @@ export async function getConversationDetail(id: string): Promise<ConversationDet
   const supabase = await createClient();
   const chats = asChats(supabase);
 
-  const [conversationResult, messagesResult, directory] = await Promise.all([
+  const [conversationResult, messagesResult, directory, assistantResult] = await Promise.all([
     selectConversations(chats, (columns) =>
       chats.from("conversations").select(columns).eq("id", id).limit(1) as unknown as PromiseLike<{
         data: unknown[] | null;
@@ -243,22 +243,23 @@ export async function getConversationDetail(id: string): Promise<ConversationDet
       .order("occurred_at", { ascending: false })
       .limit(THREAD_PAGE + 1),
     getTeamDirectory().catch(() => [] as TeamMember[]),
+    chats.from("chat_assistant_reviews").select("source_at, decision, reason, draft, tags, follow_up_at")
+      .eq("conversation_id", id).maybeSingle(),
   ]);
   const conversation = conversationResult.rows[0];
   if (!conversation) return null;
 
-  const [accountResult, leadResult, assistantAccount, assistantResult] = await Promise.all([
-    chats.from("channel_accounts").select(ACCOUNT_COLUMNS).eq("id", conversation.channel_account_id).maybeSingle(),
+  const [accountResult, leadResult] = await Promise.all([
+    chats.from("channel_accounts").select(`${ACCOUNT_COLUMNS},chat_assistant_enabled`).eq("id", conversation.channel_account_id).maybeSingle().then((result) =>
+      isMissingColumn(result.error) ? chats.from("channel_accounts").select(ACCOUNT_COLUMNS).eq("id", conversation.channel_account_id).maybeSingle() : result),
     // El lead sólo lo lee su dueño: si la conversación es de un compañero, RLS devuelve null y no se muestra.
     conversation.lead_id
       ? supabase.from("leads").select("id, name, status").eq("id", conversation.lead_id).maybeSingle()
       : Promise.resolve({ data: null }),
-    chats.from("channel_accounts").select("chat_assistant_enabled").eq("id", conversation.channel_account_id).maybeSingle(),
-    chats.from("chat_assistant_reviews").select("source_at, decision, reason, draft, tags, follow_up_at")
-      .eq("conversation_id", conversation.id).maybeSingle(),
   ]);
   const account = accountResult.data;
   if (!account) return null;
+  const assistantEnabled = "chat_assistant_enabled" in account && account.chat_assistant_enabled === true;
   const leadRow = leadResult.data as { id: string; name: string; status: string } | null;
 
   const fetched = (messagesResult.data ?? []) as ChatMessageView[];
@@ -268,7 +269,7 @@ export async function getConversationDetail(id: string): Promise<ConversationDet
   return {
     conversation: {
       ...conversation, lead_name: lead?.name ?? null, lead_status: lead?.status ?? null,
-      assistant: assistantAccount.data?.chat_assistant_enabled ? assistantResult.data : null,
+      assistant: assistantEnabled ? assistantResult.data : null,
     },
     account: {
       id: account.id,
@@ -287,7 +288,7 @@ export async function getConversationDetail(id: string): Promise<ConversationDet
     currentUserId: user.id,
     extrasReady: conversationResult.extrasReady,
     assistant: {
-      enabled: Boolean(assistantAccount.data?.chat_assistant_enabled),
+      enabled: assistantEnabled,
       review: assistantResult.data,
     },
   };

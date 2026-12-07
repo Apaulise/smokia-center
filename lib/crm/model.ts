@@ -19,13 +19,14 @@ export type ColumnColor = (typeof columnColors)[number];
 export const columnColorLabels: Record<ColumnColor, string> = {
   gray: "Gris", amber: "Ámbar", green: "Verde", blue: "Azul", purple: "Violeta", rose: "Rosa",
 };
-export const defaultColumnColors: Record<TaskStatus, ColumnColor> = { pending: "gray", in_progress: "blue", done: "green" };
+export const defaultColumnColors: Record<TaskStatus, ColumnColor> = { pending: "gray", in_progress: "blue", review: "amber", done: "green" };
 
-export const taskStatuses = ["pending", "in_progress", "done"] as const;
+export const taskStatuses = ["pending", "in_progress", "review", "done"] as const;
 export type TaskStatus = Enums<"crm_task_status">;
 export const taskStatusLabels: Record<TaskStatus, string> = {
   pending: "Pendientes",
   in_progress: "En curso",
+  review: "En revisión",
   done: "Completadas",
 };
 

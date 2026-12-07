@@ -13,12 +13,10 @@ import { syncChannelAccount, type AccountContext, type SyncResult } from "@/lib/
 import { previewOf } from "@/lib/chats/format";
 import { fileKindOf } from "@/lib/chats/quick-replies";
 import {
-  getConversationDetail,
   listConversations,
   listOlderMessages,
   MESSAGE_COLUMNS,
   type ChatMessageView,
-  type ConversationDetail,
   type ConversationScope,
   type InboxList,
 } from "@/lib/chats/queries";
@@ -695,16 +693,10 @@ export async function createLeadFromConversation(conversationId: string): Promis
 }
 
 // ── Lecturas para la bandeja (cliente) ───────────────────────────────────────
-// La bandeja es una isla de cliente: elegir un chat no navega, pide el hilo con
-// estas acciones y lo guarda en memoria. Leen con RLS, igual que la página.
+// La bandeja cliente usa estas acciones para paginar y filtrar. El hilo inicial
+// se carga por GET para que su lectura no quede en cola detrás de una escritura.
 
 const scopeSchema = z.enum(["activas", "archivadas"]);
-
-export async function loadConversation(conversationId: string): Promise<ConversationDetail | null> {
-  await requireUser();
-  if (!idSchema.safeParse(conversationId).success) return null;
-  return getConversationDetail(conversationId);
-}
 
 export async function loadConversationList(scope: ConversationScope, search?: string): Promise<InboxList> {
   await requireUser();

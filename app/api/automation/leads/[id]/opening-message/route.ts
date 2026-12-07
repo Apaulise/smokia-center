@@ -4,8 +4,9 @@
 // apertura de WhatsApp del lead, con el mismo generador que "Generar
 // apertura" de la ficha (lib/leads/ai/opening.ts).
 //
-// La app no guarda borradores: una apertura sólo queda en `lead_messages`
-// cuando se confirma como enviada. Por eso:
+// Por defecto se conserva el flujo histórico. ?review=true encola el borrador
+// para revisión humana en Listas. Una apertura sólo queda en `lead_messages`
+// cuando se confirma como enviada. En el flujo histórico:
 //   · si el lead YA tiene una apertura enviada, se devuelve esa
 //     (`source: "sent"`) y no se gasta una llamada a MaaS — salvo ?regenerate=true;
 //   · si no, se genera una nueva (`source: "generated"`). Para que cuente como
@@ -15,10 +16,12 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
+import { readDeclaredAgent } from "@/lib/automation/agents";
 import { authorizeAutomation, automationError } from "@/lib/automation/auth";
 import { whatsappLinkFor } from "@/lib/automation/leads";
 import { generateOpeningForAutomation } from "@/lib/automation/opening";
 import { normalizePhone } from "@/lib/leads/dedupe";
+import { queueColdOpening } from "@/lib/leads/outreach/queue";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 // MaaS puede usar razonamiento high, pero el plan Hobby corta a los 60.
@@ -33,6 +36,21 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ id: st
 
   const regenerate = ["true", "1"].includes(request.nextUrl.searchParams.get("regenerate") ?? "");
   const admin = createAdminClient();
+
+  if (["true", "1"].includes(request.nextUrl.searchParams.get("review") ?? "")) {
+    const agent = readDeclaredAgent({ headerAgent: request.headers.get("x-agent") });
+    if (!agent.ok) return automationError(agent.status, agent.error);
+    const result = await queueColdOpening(admin, auth.ownerId, id, agent.agent,
+      () => generateOpeningForAutomation(admin, auth.ownerId, id));
+    if (!result.ok) return automationError(result.status, result.message);
+    return NextResponse.json({
+      leadId: id,
+      source: "review",
+      draftId: result.draft.id,
+      state: result.draft.state,
+      alreadySent: result.draft.state === "sent",
+    });
+  }
 
   if (!regenerate) {
     const { data: sent, error } = await admin

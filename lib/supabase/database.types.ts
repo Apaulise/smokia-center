@@ -3317,8 +3317,8 @@ export type Database = {
       brand_recommendation_status: "NUEVA" | "APLICADA" | "DESCARTADA"
       crm_client_status: "onboarding" | "active" | "paused" | "renewal" | "completed" | "archived"
       crm_task_priority: "high" | "normal" | "low"
-      crm_task_status: "pending" | "in_progress" | "done"
-      crm_project_status: "planned" | "in_progress" | "paused" | "done"
+      crm_task_status: "pending" | "in_progress" | "review" | "done"
+      crm_project_status: "review" | "planned" | "in_progress" | "paused" | "done"
       job_status: "PENDIENTE" | "EN_CURSO" | "COMPLETADO" | "FALLIDO"
       lead_activity_type:
         | "NOTA"
@@ -3581,8 +3581,8 @@ export const Constants = {
       brand_recommendation_status: ["NUEVA", "APLICADA", "DESCARTADA"],
       crm_client_status: ["onboarding", "active", "paused", "renewal", "completed", "archived"],
       crm_task_priority: ["high", "normal", "low"],
-      crm_task_status: ["pending", "in_progress", "done"],
-      crm_project_status: ["planned", "in_progress", "paused", "done"],
+      crm_task_status: ["pending", "in_progress", "review", "done"],
+      crm_project_status: ["review", "planned", "in_progress", "paused", "done"],
       job_status: ["PENDIENTE", "EN_CURSO", "COMPLETADO", "FALLIDO"],
       lead_activity_type: [
         "NOTA",

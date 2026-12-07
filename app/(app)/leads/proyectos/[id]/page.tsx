@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { ProjectEditor } from "@/components/leads/crm/project-editor";
 import { ProjectDate, progressLabel } from "@/components/leads/crm/project-list";
+import { ProjectSourceBrief } from "@/components/leads/crm/project-source-brief";
 import { TaskBoard } from "@/components/leads/crm/task-board";
 import { ButtonLink } from "@/components/ui/button";
 import { HeaderBar, PageHeading } from "@/components/ui/page-header";
@@ -9,6 +10,7 @@ import { argentinaDay } from "@/lib/crm/model";
 import { projectStatusLabels } from "@/lib/crm/projects/model";
 import { getProject, listProjectOptions } from "@/lib/crm/projects/queries";
 import { getAvailableTaskContexts, getTaskPeople, listTasks } from "@/lib/crm/queries";
+import { getProjectSourceBrief } from "@/lib/fathom/project-brief-queries";
 
 export const metadata = { title: "Detalle del proyecto" };
 
@@ -18,8 +20,8 @@ export default async function ProjectPage({ params }: PageProps<"/leads/proyecto
   const { ready, project } = await getProject(id);
   if (!ready) return <p className="p-6 text-sm text-lm-ink-2">Proyectos requiere la migración de este entorno.</p>;
   if (!project) notFound();
-  const [assignment, contexts, projects, { tasks }] = await Promise.all([
-    getTaskPeople(), getAvailableTaskContexts(), listProjectOptions(), listTasks("project", id),
+  const [assignment, contexts, projects, { tasks }, sourceBrief] = await Promise.all([
+    getTaskPeople(), getAvailableTaskContexts(), listProjectOptions(), listTasks("project", id), getProjectSourceBrief(id),
   ]);
   const clients = contexts.filter((item) => item.kind === "client").map(({ id, label }) => ({ value: id, label }));
   const owners = project.assigneeIds.map((member) => assignment.people.find((person) => person.id === member)?.label ?? "Fuera del equipo").join(", ");
@@ -40,6 +42,7 @@ export default async function ProjectPage({ params }: PageProps<"/leads/proyecto
             <div><dt className="text-xs text-lm-ink-2">Entrega</dt><dd className="mt-1"><ProjectDate value={project.due_on} /></dd></div>
           </dl>
         </section>
+        {sourceBrief ? <ProjectSourceBrief {...sourceBrief} /> : null}
         <section className="grid gap-3" aria-labelledby="project-stages">
           <h2 id="project-stages" className="font-semibold text-lm-ink">Etapas</h2>
           {project.stages.length ? (

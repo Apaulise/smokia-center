@@ -1,4 +1,4 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ListTodo } from "lucide-react";
 import { notFound } from "next/navigation";
 
 import { EnrichListButton } from "@/components/leads/enrich-list-button";
@@ -64,6 +64,10 @@ export default async function LeadListaDetallePage({ params, searchParams }: { p
               <ButtonLink href="/leads/lista" variant="ghost" size="sm" className="max-sm:min-h-11">
                 <ArrowLeft className="size-3.5" strokeWidth={1.5} />
                 Volver a listas
+              </ButtonLink>
+              <ButtonLink href={`${basePath}/prospeccion`} size="sm" className="max-sm:min-h-11">
+                <ListTodo className="size-3.5" strokeWidth={1.5} />
+                Prospección
               </ButtonLink>
               <EnrichListButton leadListId={id} />
               <ListViewToggle view={view} basePath={basePath} />

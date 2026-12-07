@@ -80,6 +80,9 @@ const messageSchema = z.looseObject({
   sender: senderSchema.optional(),
   sentAt: z.string(),
   sentVia: z.string().nullish(),
+  automationId: z.unknown().optional(),
+  workflowId: z.unknown().optional(),
+  executionId: z.unknown().optional(),
 });
 
 const conversationSchema = z.looseObject({
@@ -102,6 +105,7 @@ const metadataSchema = z.looseObject({ standby: z.boolean().optional() }).nullis
 
 const messageEventSchema = z.looseObject({
   event: z.string(),
+  test: z.boolean().optional(),
   message: messageSchema,
   conversation: conversationSchema,
   account: accountSchema,
@@ -132,8 +136,12 @@ const workflowRunEventSchema = z.looseObject({
   timestamp: z.string().optional(),
   workflow: z.looseObject({ id: z.string().optional() }).nullish(),
   workflowId: z.string().optional(),
-  execution: z.looseObject({ id: z.string().optional() }).nullish(),
+  execution: z.looseObject({
+    id: z.string().optional(),
+    conversationId: z.string().nullish(),
+  }).nullish(),
   executionId: z.string().optional(),
+  conversationId: z.string().nullish(),
   conversation: z.looseObject({ id: z.string().optional(), platformConversationId: z.string().optional() }).nullish(),
   contact: z.looseObject({ id: z.string().optional() }).nullish(),
 });
@@ -142,10 +150,13 @@ const workflowRunEventSchema = z.looseObject({
 
 export type StoredAttachment = { type: string; originalType?: string; mimeType?: string; url?: string };
 
+export type ContentMessageSource = { kind: "automation_dm" | "workflow"; id: string; executionId: string | null };
+
 export type NormalizedMessage = {
   platformMessageId: string;
   direction: MessageDirection;
   origin: MessageOrigin;
+  contentSource?: ContentMessageSource;
   body: string | null;
   attachments: StoredAttachment[];
   occurredAt: string;
@@ -231,6 +242,20 @@ export function originForOutgoing(sentVia: string | null | undefined): MessageOr
   }
 }
 
+function outgoingContentSource(message: z.infer<typeof messageSchema>): ContentMessageSource | undefined {
+  if (message.sentVia === "comment_automation" && typeof message.automationId === "string" && message.automationId) {
+    return { kind: "automation_dm", id: message.automationId, executionId: null };
+  }
+  if (message.sentVia === "workflow" && typeof message.workflowId === "string" && message.workflowId) {
+    return {
+      kind: "workflow",
+      id: message.workflowId,
+      executionId: typeof message.executionId === "string" && message.executionId ? message.executionId : null,
+    };
+  }
+  return undefined;
+}
+
 function validDate(value: string): string | null {
   const time = Date.parse(value);
   return Number.isNaN(time) ? null : new Date(time).toISOString();
@@ -262,13 +287,14 @@ export function parseWebhookEvent(json: unknown): ParsedWebhook {
   if (name === "message.received" || name === "message.sent") {
     const parsed = messageEventSchema.safeParse(json);
     if (!parsed.success) return fail(name, parsed.error);
-    const { message, conversation, account, metadata } = parsed.data;
+    const { message, conversation, account, metadata, test } = parsed.data;
     const accountId = accountIdOf(account);
     if (!accountId) return fail(name, "Falta la cuenta.");
     const occurredAt = validDate(message.sentAt);
     if (!occurredAt) return fail(name, "Fecha inválida.");
 
     const incoming = message.direction === "incoming";
+    const contentSource = !incoming && !test && name === "message.sent" ? outgoingContentSource(message) : undefined;
     const handleSource = conversation.participantUsername ?? (incoming ? message.sender?.username : null);
     const profile = incoming ? (message.sender?.instagramProfile ?? null) : null;
 
@@ -280,6 +306,7 @@ export function parseWebhookEvent(json: unknown): ParsedWebhook {
         platformMessageId: message.platformMessageId,
         direction: incoming ? "IN" : "OUT",
         origin: incoming ? "CLIENTE" : originForOutgoing(message.sentVia),
+        ...(contentSource ? { contentSource } : {}),
         body: message.text ?? null,
         attachments: message.attachments.map((attachment) => ({
           type: attachment.type,
@@ -376,7 +403,8 @@ export function parseWebhookEvent(json: unknown): ParsedWebhook {
       workflowId,
       executionId,
       status: name === "workflow.run.started" ? "running" : name === "workflow.run.completed" ? "completed" : "failed",
-      conversationId: conversation?.id ?? conversation?.platformConversationId ?? null,
+      conversationId: conversation?.platformConversationId ?? parsed.data.execution?.conversationId
+        ?? parsed.data.conversationId ?? conversation?.id ?? null,
       contactId: parsed.data.contact?.id ?? null,
       occurredAt: (parsed.data.timestamp && validDate(parsed.data.timestamp)) || new Date().toISOString(),
     };

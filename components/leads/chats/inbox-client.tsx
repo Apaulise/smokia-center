@@ -9,8 +9,9 @@ import { ContactPanel, type AutomationSummary } from "@/components/leads/chats/c
 import { ConversationList } from "@/components/leads/chats/conversation-list";
 import type { ComposerQuickReplies } from "@/components/leads/chats/message-composer";
 import { useInboxRealtime } from "@/components/leads/chats/use-inbox-realtime";
+import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { loadConversation, loadConversationList, loadOlderMessages, markConversationRead, pollInboxNow, sendChatAttachment, sendChatText, setConversationArchived } from "@/lib/chats/actions";
+import { loadConversationList, loadOlderMessages, markConversationRead, pollInboxNow, sendChatAttachment, sendChatText, setConversationArchived } from "@/lib/chats/actions";
 import type { TagLabelRow } from "@/lib/chats/db";
 import { previewOf } from "@/lib/chats/format";
 import { applyConversationChange, filterCounts, filterItems, sortItems, tagsInUse, upsertThreadMessage, type ThreadMessage } from "@/lib/chats/inbox";
@@ -140,6 +141,7 @@ export function InboxClient({
   const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId);
   const [threads, setThreads] = useState<Record<string, ThreadState>>(() => (initialDetail ? { [initialDetail.conversation.id]: mergeThread(undefined, initialDetail) } : {}));
   const [missing, setMissing] = useState<Set<string>>(() => new Set(initialSelectedId && !initialDetail ? [initialSelectedId] : []));
+  const [threadErrors, setThreadErrors] = useState<Set<string>>(() => new Set());
   const wideInbox = useSyncExternalStore(subscribeWideInbox, isWideInbox, () => false);
   const [desktopPanelOpen, setDesktopPanelOpen] = useState(true);
   const [overlayConversation, setOverlayConversation] = useState<string | null>(null);
@@ -249,21 +251,32 @@ export function InboxClient({
   const fetchThread = useCallback((id: string) => {
     const running = inflight.current.get(id);
     if (running) return running;
-    const task = loadConversation(id)
+    setThreadErrors((current) => current.has(id) ? new Set([...current].filter((key) => key !== id)) : current);
+    const task = fetch(`/api/chats/thread?c=${encodeURIComponent(id)}`, { cache: "no-store" })
+      .then(async (response): Promise<ConversationDetail | null> => {
+        if (response.status === 404) return null;
+        if (!response.ok) throw new Error("No se pudo cargar el chat.");
+        return response.json();
+      })
       .then((detail) => {
         if (!detail) {
           setMissing((current) => new Set(current).add(id));
           return;
         }
+        setMissing((current) => current.has(id) ? new Set([...current].filter((key) => key !== id)) : current);
         setThreads((current) => ({ ...current, [id]: mergeThread(current[id], detail) }));
         // La fila de la lista se pone al día con la del hilo (es más fresca).
         const fresh = detail.conversation;
-        const apply = (items: ConversationListItem[]) => items.map((item) => (item.id === id ? { ...item, ...fresh, lead_name: fresh.lead_name ?? item.lead_name, lead_status: fresh.lead_status ?? item.lead_status } : item));
+        const apply = (items: ConversationListItem[]) => items.map((item) => item.id === id ? {
+          ...item, ...fresh, lead_name: fresh.lead_name ?? item.lead_name, lead_status: fresh.lead_status ?? item.lead_status,
+          unread_count: item.unread_count === 0 && item.last_message_at === fresh.last_message_at ? 0 : fresh.unread_count,
+        } : item);
         setActiveItems(apply);
         setArchivedItems((items) => (items ? apply(items) : items));
       })
       .catch(() => {
-        // Sin red: queda lo que había en memoria. El próximo intento lo vuelve a pedir.
+        // Conserva el historial ya cargado y permite reintentar si era la primera lectura.
+        setThreadErrors((current) => new Set(current).add(id));
       })
       .finally(() => {
         inflight.current.delete(id);
@@ -299,9 +312,9 @@ export function InboxClient({
         else window.history.replaceState(null, "", url);
       }
       if (!id) return;
-      markRead(id);
       // Lo que hay en memoria se ve en el acto; igual se revalida por detrás.
       void fetchThread(id);
+      markRead(id);
     },
     [filter, search, tag, markRead, fetchThread],
   );
@@ -793,6 +806,14 @@ export function InboxClient({
               now={now}
               onAssistantReview={(review) => patchConversation(thread.detail.conversation.id, { assistant: review })}
             />
+          </div>
+        ) : selectedId && threadErrors.has(selectedId) ? (
+          <div className="grid h-full place-items-center px-6 text-center">
+            <div className="flex flex-col items-center gap-3">
+              <p role="alert" className="text-sm text-lm-ink-2">No se pudo cargar la conversación.</p>
+              <Button onClick={() => void fetchThread(selectedId)}>Reintentar</Button>
+              <MobileBack onBack={() => select(null, "replace")} />
+            </div>
           </div>
         ) : selectedId && !missing.has(selectedId) ? (
           <ThreadSkeleton item={selectedItem} onBack={() => select(null, "replace")} />

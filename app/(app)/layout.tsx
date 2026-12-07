@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
+import { ProfileAvatar } from "@/components/shell/profile-avatar";
 import { Sidebar } from "@/components/shell/sidebar";
 import { countKnowledgeNotes } from "@/lib/brand/knowledge/queries";
 import { countOpenContentItems } from "@/lib/brand/planner/queries";
@@ -21,9 +22,8 @@ import { getCurrentUser } from "@/lib/supabase/server";
  * mobile no hay aire: la barra superior y el escenario van a sangre.
  */
 export default async function AppLayout({ children }: LayoutProps<"/">) {
-  const user = await getCurrentUser();
+  const [user, requestHeaders] = await Promise.all([getCurrentUser(), headers()]);
   if (!user) redirect("/login");
-  const requestHeaders = await headers();
   if (requestHeaders.get("x-chat-pilot") === "1") {
     return <main className="lm-touch-controls min-w-0">{children}</main>;
   }
@@ -43,57 +43,38 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   return (
     <div className="lm-app-shell flex min-h-dvh w-full min-w-0 flex-col lg:flex-row lg:gap-(--lm-shell-gap) lg:p-(--lm-shell-gap)">
       <div className="lm-ambient" aria-hidden />
-      <Suspense fallback={<SidebarFallback />}>
-        <SidebarData email={user.email} />
-      </Suspense>
+      <Sidebar
+        profile={<Suspense fallback={<SidebarIdentity name={displayName({ alias: null, avatarUrl: null }, user.email)} avatarUrl={null} />}>
+          <SidebarProfile email={user.email} />
+        </Suspense>}
+        badges={{
+          "/leads/lista": <Suspense><SidebarCount read={countLeadLists} /></Suspense>,
+          "/leads/agenda": <Suspense><SidebarCount read={countTodayAppointments} /></Suspense>,
+          "/marca/contenido": <Suspense><SidebarCount read={countBrandPosts} /></Suspense>,
+          "/marca/planificador": <Suspense><SidebarCount read={countOpenContentItems} /></Suspense>,
+          "/marca/conocimiento": <Suspense><SidebarCount read={countKnowledgeNotes} /></Suspense>,
+          "/operaciones/aprobaciones": <Suspense><SidebarCount read={countPendingApprovals} /></Suspense>,
+        }}
+      />
       {/* overflow-clip y no hidden: recorta las esquinas sin volverse contenedor de scroll, así `sticky` sigue pegándose a la ventana. */}
       <main className="lm-stage lm-touch-controls min-w-0 flex-1 lg:overflow-clip lg:rounded-lm-2xl">{children}</main>
     </div>
   );
 }
 
-/** Los contadores no bloquean el contenido principal: llegan en streaming. */
-async function SidebarData({ email }: { email?: string }) {
-  const [listsCount, todayAppointmentsCount, postsCount, openItemsCount, notesCount, pendingApprovals, profile] = await Promise.all([
-    countLeadLists(),
-    countTodayAppointments(),
-    countBrandPosts(),
-    countOpenContentItems(),
-    countKnowledgeNotes(),
-    countPendingApprovals(),
-    getProfile(),
-  ]);
-
-  return (
-    <Sidebar
-      name={displayName(profile, email)}
-      avatarUrl={profile.avatarUrl}
-      badges={{
-        "/leads/lista": listsCount,
-        "/leads/agenda": todayAppointmentsCount,
-        "/marca/contenido": postsCount,
-        "/marca/planificador": openItemsCount,
-        "/marca/conocimiento": notesCount,
-        "/operaciones/aprobaciones": pendingApprovals,
-      }}
-    />
-  );
+async function SidebarCount({ read }: { read: () => Promise<number> }) {
+  const count = await read().catch(() => 0);
+  return count > 0 ? count : null;
 }
 
-/** La forma de la barra lateral mientras llegan los contadores: mismo panel flotante, mismos renglones. */
-function SidebarFallback() {
-  return (
-    <aside
-      className="lm-glass hidden w-60 shrink-0 rounded-lm-xl border p-4 lg:sticky lg:top-(--lm-shell-gap) lg:block lg:h-[calc(100dvh-var(--lm-shell-y))]"
-      aria-label="Cargando navegación"
-    >
-      {/* El alto va por `style`: `.lm-smoke` fija 12px y le gana a una utilidad `h-*`. */}
-      <div className="lm-smoke" style={{ height: 28, width: 112 }} />
-      <div className="mt-10 flex flex-col gap-3">
-        {[80, 64, 72, 56, 68, 60].map((width) => (
-          <div key={width} className="lm-smoke" style={{ height: 32, width: `${width}%` }} />
-        ))}
-      </div>
-    </aside>
-  );
+async function SidebarProfile({ email }: { email?: string }) {
+  const profile = await getProfile();
+  return <SidebarIdentity name={displayName(profile, email)} avatarUrl={profile.avatarUrl} />;
+}
+
+function SidebarIdentity({ name, avatarUrl }: { name: string; avatarUrl: string | null }) {
+  return <>
+    <ProfileAvatar url={avatarUrl} name={name} className="size-[30px] text-xs" />
+    <span title={name} className="min-w-0 flex-1 truncate text-[13px] text-lm-ink">{name}</span>
+  </>;
 }

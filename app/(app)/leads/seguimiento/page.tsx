@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { FollowUpQueue } from "@/components/leads/follow-up-queue";
 import { FollowUpTabs } from "@/components/leads/crm/sections";
 import { HeaderBar, PageHeading } from "@/components/ui/page-header";
@@ -8,7 +9,8 @@ import { listFollowUpQueue } from "@/lib/leads/queries";
 export const metadata = { title: "Seguimiento" };
 
 export default async function SeguimientoPage() {
-  const [leads, metrics] = await Promise.all([listFollowUpQueue(), getFollowUpMetrics()]);
+  const metrics = getFollowUpMetrics();
+  const leads = await listFollowUpQueue();
 
   return (
     <>
@@ -20,8 +22,14 @@ export default async function SeguimientoPage() {
         />
         <FollowUpTabs active="prospectos" />
         <FollowUpQueue leads={leads} />
-        <FollowUpMetricsPanel metrics={metrics} />
+        <Suspense fallback={<div aria-label="Cargando resultados" role="status" className="h-24 rounded-lm-lg border border-lm-line bg-lm-surface/50" />}>
+          <FollowUpResults metrics={metrics} />
+        </Suspense>
       </div>
     </>
   );
+}
+
+async function FollowUpResults({ metrics }: { metrics: ReturnType<typeof getFollowUpMetrics> }) {
+  return <FollowUpMetricsPanel metrics={await metrics} />;
 }

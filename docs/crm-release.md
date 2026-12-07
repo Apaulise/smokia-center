@@ -25,3 +25,26 @@ La tercera migración copia los responsables existentes antes de retirar `crm_ta
 Entrar con dos cuentas del mismo equipo. Abrir un cliente con varios proyectos, verificar que ambos vean las mismas tareas y colores, y mover una tarjeta de prueba. Confirmar que el estado y el avance se actualizan al recargar. Con una cuenta externa, comprobar que la ficha del cliente y del proyecto quedan fuera de alcance. Usar registros de prueba identificables.
 
 Referencia: [migraciones de base de datos en Supabase](https://supabase.com/docs/guides/deployment/database-migrations).
+
+## Facturación y prospección
+
+La vista Facturación requiere `20261207130000_billing.sql`. Probá que dos cuentas del equipo puedan consultar y editar el mismo acuerdo, que una cuenta ajena quede fuera y que Objetivo sume los cobros del mes en la moneda de la meta.
+
+La cola en Listas → Prospección requiere `20261207131000_outreach_review.sql`. Probá que un borrador aprobado se pueda copiar y que el historial registre una apertura recién al confirmar un envío manual. La lista y sus borradores pertenecen al titular de los leads.
+
+Una integración autorizada puede proponer un borrador con `POST /api/automation/leads/:id/opening-message?review=true` y declarar el agente en `X-Agent`. La respuesta informa `draftId`, `state` y `alreadySent`. La revisión y la confirmación del envío se hacen desde la sesión del titular en Listas. La ruta sin `review` conserva su contrato habitual.
+
+## Operación comercial de Instagram y proyectos
+
+Además de Facturación y Prospección, esta versión requiere las siguientes migraciones:
+
+| Versión | Cambio |
+| --- | --- |
+| `20261207100000` | Casos de atención de Instagram y registro del usuario que los atendió |
+| `20261207110000` | Atribución de la publicación con evidencia de Zernio |
+| `20261207115900` | Estado En revisión para proyectos y tareas |
+| `20261207120000` | Brief desde la minuta de diagnóstico y creación del proyecto |
+
+En la base de pruebas, verificá que una derivación calificada aparezca en **Chats → Requiere atención** y que un segundo integrante pueda ver quién la tomó. En **Objetivo → Atribución de contenido**, abrí una pieza con evidencia y seguí el vínculo hasta la conversación. Desde una minuta de diagnóstico, confirmá un brief con una etapa y una tarea y comprobá que ambas queden vinculadas al proyecto.
+
+Ejecutá `npm run test:crm`. Los archivos `tests/crm-*-assertions.sql` para estas funciones crean sus datos de prueba dentro de transacciones que se revierten. Corrélos en PostgreSQL local después de las migraciones.

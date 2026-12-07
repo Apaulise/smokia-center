@@ -8,6 +8,7 @@ import { BrandLineChart, type LineChartPoint, type LineChartSeries } from "@/com
 import { FollowerGainCard } from "@/components/brand/goals/follower-gain-card";
 import { Markdown } from "@/components/brand/markdown";
 import { PostThumb } from "@/components/brand/post-thumb";
+import { ContentAttribution } from "@/components/leads/execution/content-attribution";
 import { Card, CardBody, CardHeader, Crumbs, Eyebrow, Tag } from "@/components/ui/card";
 import { HeaderBar } from "@/components/ui/page-header";
 import { extractHashtags } from "@/lib/brand/insights";
@@ -202,6 +203,7 @@ export default async function ContenidoDetallePage({ params }: { params: Promise
           </div>
 
           <ResultDetail result={results[id]} publishedAt={post.published_at} />
+          <ContentAttribution days={30} post={post.external_id} compact />
 
           <Card>
             <CardHeader

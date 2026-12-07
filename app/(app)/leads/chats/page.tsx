@@ -1,4 +1,4 @@
-import { AlertTriangle, Megaphone, MessageSquare } from "lucide-react";
+import { AlertTriangle, Inbox, Megaphone, MessageSquare } from "lucide-react";
 import Link from "next/link";
 
 import type { AutomationSummary } from "@/components/leads/chats/contact-panel";
@@ -71,12 +71,14 @@ export default async function ChatsPage({
       <div className="lm-inbox-crumb"><HeaderBar
         breadcrumb="Gestor de Leads / Chats"
         meta={
-          ownsAccount ? (
-            <Link href="/leads/chats/automatizaciones" className="inline-flex items-center gap-1.5 font-lm-sans text-xs text-lm-ink-2 hover:text-lm-ink">
-              <Megaphone className="size-3.5" strokeWidth={1.5} />
-              Automatizaciones
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Link href="/leads/chats/atencion" className="inline-flex min-h-9 items-center gap-1.5 font-lm-sans text-xs text-lm-ink-2 hover:text-lm-ink">
+              <Inbox className="size-3.5" strokeWidth={1.5} /> Requiere atención
             </Link>
-          ) : null
+            {ownsAccount ? <Link href="/leads/chats/automatizaciones" className="inline-flex min-h-9 items-center gap-1.5 font-lm-sans text-xs text-lm-ink-2 hover:text-lm-ink">
+              <Megaphone className="size-3.5" strokeWidth={1.5} /> Automatizaciones
+            </Link> : null}
+          </div>
         }
       /></div>
 

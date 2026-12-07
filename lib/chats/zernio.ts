@@ -32,6 +32,7 @@ type RequestOptions = {
   query?: Query;
   body?: unknown;
   idempotencyKey?: string;
+  signal?: AbortSignal;
 };
 
 function errorFromBody(status: number, body: unknown, retryAfterHeader: string | null): ZernioError {
@@ -64,7 +65,7 @@ async function request(apiKey: string, method: string, path: string, options: Re
       method,
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: options.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       cache: "no-store",
     });
   } catch {
@@ -523,10 +524,55 @@ export function recordId(record: RawRecord): string {
   return idOf(record) ?? "";
 }
 
-export async function listCommentAutomations(apiKey: string): Promise<RawRecord[]> {
-  const json = await request(apiKey, "GET", "/comment-automations");
+export async function listCommentAutomations(apiKey: string, signal?: AbortSignal): Promise<RawRecord[]> {
+  const json = await request(apiKey, "GET", "/comment-automations", { signal });
   const parsed = parse(z.looseObject({ automations: z.array(rawObject) }), json, "las automatizaciones de comentario");
   return parsed.automations.filter((record) => idOf(record) !== null);
+}
+
+export async function listCommentAutomationLogs(apiKey: string, automationId: string, signal: AbortSignal) {
+  const json = await request(apiKey, "GET", `/comment-automations/${encodeURIComponent(automationId)}/logs`, {
+    query: { limit: 200 }, signal,
+  });
+  return parse(z.object({ logs: z.array(z.unknown()) }), json, "el historial de la automatización").logs;
+}
+
+const commentIdSchema = z.object({ id: z.string(), replies: z.array(z.object({ id: z.string() })).optional() });
+const postCommentIdsSchema = z.object({
+  comments: z.array(commentIdSchema),
+  pagination: z.object({ cursor: z.string().nullish() }).optional(),
+  post: z.object({
+    id: z.string(),
+    permalink: z.string().nullish(),
+    text: z.string().nullish(),
+  }).nullish(),
+  meta: z.object({ platform: z.string(), accountId: z.string(), postId: z.string() }).optional(),
+});
+
+export async function getPostCommentEvidence(apiKey: string, accountId: string, platformPostId: string, signal: AbortSignal) {
+  const ids = new Set<string>();
+  let permalink: string | null = null;
+  let caption: string | null = null;
+  let cursor: string | null | undefined;
+  for (let page = 0; page < 2; page += 1) {
+    const raw = await request(apiKey, "GET", `/inbox/comments/${encodeURIComponent(platformPostId)}`, {
+      query: { accountId, cursor, limit: 100, view: "summary" }, signal,
+    });
+    const result = parse(postCommentIdsSchema, raw, "los IDs de comentarios de la pieza");
+    if (result.post?.id !== platformPostId
+      && (result.meta?.platform !== "instagram" || result.meta.accountId !== accountId || result.meta.postId !== platformPostId)) break;
+    if (result.post?.id === platformPostId) {
+      permalink = result.post.permalink?.slice(0, 512) ?? null;
+      caption = result.post.text?.slice(0, 170) ?? null;
+    }
+    for (const comment of result.comments) {
+      ids.add(comment.id);
+      for (const reply of comment.replies ?? []) ids.add(reply.id);
+    }
+    cursor = result.pagination?.cursor;
+    if (!cursor) break;
+  }
+  return { ids, permalink, caption };
 }
 
 export async function getCommentAutomation(apiKey: string, automationId: string): Promise<RawRecord> {

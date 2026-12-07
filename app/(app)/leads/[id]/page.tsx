@@ -140,7 +140,7 @@ export default async function LeadFichaPage({ params, searchParams }: PageProps<
       />
 
       <div className="flex flex-col gap-4 border-b border-lm-line px-6 py-6 lg:px-8">
-        <div className="flex flex-wrap items-center gap-3">
+        <div id="estado-cliente" className="flex scroll-mt-20 flex-wrap items-center gap-3">
           <h1 className="font-lm-sans text-[22px] leading-7 font-semibold tracking-[-0.01em] text-lm-ink">{lead.name}</h1>
           <StageSelect leadId={lead.id} status={lead.status} />
           {converted.ready && (converted.client || lead.status === "CERRADO_GANADO") ? (

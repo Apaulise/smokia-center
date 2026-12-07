@@ -104,12 +104,13 @@ export default async function HubPage() {
           </HubCard>
 
           <HubCard
-            eyebrow="Fase 2"
+            eyebrow="Ingresos y cobros"
             title="Gestor de Facturación"
             href="/facturacion"
             icon={<Receipt className="size-4" strokeWidth={1.5} />}
-            disabledNote="Ingresos, clientes y cobros. Todavía no está construido: un gestor por vez."
-          />
+          >
+            <ScreenPreview src="/facturacion" title="Vista previa del Gestor de Facturación" />
+          </HubCard>
 
           <HubCard
             eyebrow="Fase 4"

@@ -2,6 +2,8 @@ import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
 import { pilotModelRequest, pilotProposal } from "@/lib/chats/assistant-review";
+import { handoffReason } from "@/lib/chats/attention-case";
+import { recordAttentionCase } from "@/lib/chats/attention-queue";
 import { asChats } from "@/lib/chats/db";
 import { isChatPilot, pilotAutoReplyEnabled, pilotRevision, pilotTrialChatIds, pilotUnattendedInbound } from "@/lib/chats/pilot";
 import { checkNewAutomatedConversation, pilotConversations, readPilotCandidates, readPilotMessages, readPilotResource } from "@/lib/chats/pilot-data";
@@ -161,5 +163,13 @@ export async function POST(request: Request) {
         && current.newChatsFrom === scope.newChatsFrom
         && current.canAutoReply(snapshot.chatId, snapshot.turn.inbound.occurred_at);
     });
-  return reply({ ...review, delivery, meetingEvidence: holdForTeam || !review.tags.includes("agenda") ? null : review.meetingEvidence });
+  const meetingEvidence = holdForTeam || !review.tags.includes("agenda") ? null : review.meetingEvidence;
+  const kind = handoffReason(delivery, meetingEvidence);
+  if (!scope.local && !holdForTeam && kind) {
+    await recordAttentionCase({
+      account: scope.account.id, chat: snapshot.chatId, message: snapshot.turn.inbound.id, kind,
+      reason: meetingEvidence || review.reason, draft: review.draft || null, tags: review.tags,
+    }).catch(() => console.error("No se pudo registrar la derivación del piloto de Instagram."));
+  }
+  return reply({ ...review, delivery, meetingEvidence });
 }

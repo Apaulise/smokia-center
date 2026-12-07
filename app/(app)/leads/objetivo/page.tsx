@@ -2,6 +2,7 @@ import { Target } from "lucide-react";
 import Link from "next/link";
 
 import { ChatAttention } from "@/components/leads/execution/chat-attention";
+import { ContentAttribution } from "@/components/leads/execution/content-attribution";
 import { DailyContactsChart } from "@/components/leads/execution/daily-contacts-chart";
 import { EditGoalButton } from "@/components/leads/execution/goal-form-dialog";
 import { MemberContribution } from "@/components/leads/team/member-contribution";
@@ -11,6 +12,8 @@ import { HeaderBar, PageHeading } from "@/components/ui/page-header";
 import { Section } from "@/components/ui/section";
 import { Table, Td, Th, Tr, TdSub, MiniBar } from "@/components/ui/table";
 import { Segmented, SegmentedLink } from "@/components/ui/tabs";
+import { getCollectedRevenue } from "@/lib/billing/queries";
+import { startOfMonthIso, todayIso } from "@/lib/leads/calendar";
 import { BOOKING_LAG_DAYS, type BlendedRate } from "@/lib/leads/execution/blend";
 import { SPREADSHEET_DEFAULTS, type Chain } from "@/lib/leads/execution/chain";
 import { getActiveSalesGoal } from "@/lib/leads/execution/queries";
@@ -28,8 +31,8 @@ function pct(value: number | null) {
   return `${(value * 100).toFixed(1).replace(".", ",")} %`;
 }
 
-function money(value: number, currency: string) {
-  return `${currency} ${Math.round(value).toLocaleString("es-AR")}`;
+function money(value: number, currency: string, maximumFractionDigits = 0) {
+  return `${currency} ${value.toLocaleString("es-AR", { maximumFractionDigits })}`;
 }
 
 const CHAIN_ROWS: { key: keyof Chain; label: string }[] = [
@@ -46,13 +49,15 @@ const CHAIN_ROWS: { key: keyof Chain; label: string }[] = [
  * contactos por día, con las tasas supuestas corrigiéndose solas con lo que
  * pasa de verdad. Ver `lib/leads/execution/`.
  */
-export default async function ObjetivoPage({ searchParams }: { searchParams: Promise<{ period?: string; attendedBy?: string }> }) {
-  const { period: periodParam, attendedBy } = await searchParams;
+export default async function ObjetivoPage({ searchParams }: { searchParams: Promise<{ period?: string; attendedBy?: string; post?: string }> }) {
+  const { period: periodParam, attendedBy, post: postParam } = await searchParams;
   const period: Period = periodParam === "7d" || periodParam === "90d" ? periodParam : "30d";
+  const post = typeof postParam === "string" && /^[\w-]{1,128}$/.test(postParam) ? postParam : undefined;
+  const attribution = <ContentAttribution days={PERIODS[period]} post={post} />;
   const periodTabs = (
     <Segmented>
       {(Object.keys(PERIODS) as Period[]).map((key) => (
-        <SegmentedLink key={key} href={`/leads/objetivo?period=${key}${typeof attendedBy === "string" ? `&attendedBy=${encodeURIComponent(attendedBy)}` : ""}`} active={key === period}>
+        <SegmentedLink key={key} href={`/leads/objetivo?period=${key}${typeof attendedBy === "string" ? `&attendedBy=${encodeURIComponent(attendedBy)}` : ""}${post ? `&post=${encodeURIComponent(post)}#atribucion-instagram` : ""}`} active={key === period}>
           {key}
         </SegmentedLink>
       ))}
@@ -73,6 +78,7 @@ export default async function ObjetivoPage({ searchParams }: { searchParams: Pro
         <div className="px-6 py-8 lg:px-8">
           <PageHeading eyebrow={team ? "OBJETIVO DE EQUIPO" : "CADENA DE EJECUCIÓN"} title="Objetivo" action={periodTabs} />
           <div className="mt-8"><ChatAttention period={period} member={attendedBy} /></div>
+          <div className="mt-8">{attribution}</div>
           <div className="mt-8">
             <EmptyState
               icon={<Target className="size-5" strokeWidth={1.5} />}
@@ -91,6 +97,9 @@ export default async function ObjetivoPage({ searchParams }: { searchParams: Pro
   }
 
   const { goal, rates, assumedChain, adjustedChain, today, week, month, metrics } = summary;
+  const todayDate = todayIso();
+  const collected = await getCollectedRevenue(goal.currency, startOfMonthIso(todayDate), todayDate);
+  const revenue = collected ?? month.revenue;
   const definedBy = team?.members.find((m) => m.member.ownerId === team.goal?.definedBy)?.member.name;
   const dailyTarget = adjustedChain.contactsPerDay;
   const remainingToday = Math.max(0, dailyTarget - today.contacts);
@@ -150,14 +159,15 @@ export default async function ObjetivoPage({ searchParams }: { searchParams: Pro
           />
           <Kpi label="Clientes del mes" value={`${month.won} / ${adjustedChain.clients}`} muted={month.won === 0} />
           <Kpi
-            label="Facturación"
-            value={money(month.revenue, goal.currency)}
-            muted={month.revenue === 0}
-            delta={`de ${money(goal.monthlyRevenueTarget, goal.currency)}${month.revenueEstimated ? " · estimada" : ""}`}
+            label={collected === null ? "Facturación" : "Cobrado del mes"}
+            value={money(revenue, goal.currency, collected === null ? 0 : 2)}
+            muted={revenue === 0}
+            delta={`de ${money(goal.monthlyRevenueTarget, goal.currency)}${collected === null && month.revenueEstimated ? " · estimada" : ""}`}
           />
         </KpiRow>
 
         <ChatAttention period={period} member={attendedBy} />
+        {attribution}
 
         {team ? (
           <Section

@@ -249,6 +249,15 @@ export type ChatsDatabase = Omit<Database, "public"> & {
       chats_set_sharing: { Args: { p_account: string; p_share: boolean }; Returns: void };
       chat_assistant_claim: { Args: { p_conversation: string; p_source_at: string }; Returns: string | null };
       chat_attention_metrics: { Args: { p_from: string; p_to: string }; Returns: ChatAttentionMetric[] };
+      instagram_content_funnel: { Args: { p_from: string; p_to: string; p_post?: string }; Returns: Json };
+      record_content_workflow_run: {
+        Args: { p_automation: string; p_owner: string; p_execution: string; p_status: string; p_at: string; p_conversation_id: string | null };
+        Returns: boolean;
+      };
+      record_instagram_content_message: {
+        Args: { p_account: string; p_owner: string; p_conversation: string; p_message: string; p_kind: string; p_provider_id: string; p_execution: string | null };
+        Returns: undefined;
+      };
     };
   };
 };

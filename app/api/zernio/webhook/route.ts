@@ -182,6 +182,22 @@ export async function POST(request: NextRequest) {
     console.error("zernio webhook: no se pudo procesar", event.kind, result.error);
     return NextResponse.json({ error: result.error }, { status: 500 });
   }
+  if (event.kind === "message" && account.channel === "INSTAGRAM" && event.message.contentSource) {
+    const source = event.message.contentSource;
+    const { error } = await db.rpc("record_instagram_content_message", {
+      p_account: account.id,
+      p_owner: account.ownerId,
+      p_conversation: event.conversation.zernioConversationId,
+      p_message: event.message.platformMessageId,
+      p_kind: source.kind,
+      p_provider_id: source.id,
+      p_execution: source.executionId,
+    });
+    if (error) {
+      console.error("zernio webhook: no se pudo registrar el origen del mensaje", error.code);
+      return NextResponse.json({ error: "No se pudo registrar el origen del mensaje." }, { status: 500 });
+    }
+  }
   if (event.kind === "message" && result.conversationId && account.channel === "INSTAGRAM") {
     const scope = { id: result.conversationId, ownerId: account.ownerId, accountId: account.id };
     after(async () => {

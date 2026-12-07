@@ -9,6 +9,7 @@
 import { after, NextResponse, type NextRequest } from "next/server";
 
 import { recoverChatAssistantReviews } from "@/lib/chats/assistant";
+import { syncContentAttribution } from "@/lib/chats/content-attribution-sync";
 import { asChats } from "@/lib/chats/db";
 import { syncChannelAccount, type AccountContext } from "@/lib/chats/ingest";
 import { syncContactTags } from "@/lib/chats/tags";
@@ -56,7 +57,12 @@ export async function GET(request: NextRequest) {
       zernioAccountId: account.zernio_account_id,
       channel: account.channel,
     };
-    const result = await syncChannelAccount(db, context, apiKey);
+    const [result] = await Promise.all([
+      syncChannelAccount(db, context, apiKey),
+      syncContentAttribution(db, context, apiKey).catch(() => {
+        console.warn("chats-sync: no se pudo completar la atribución de Instagram");
+      }),
+    ]);
     // §1.26: las etiquetas de Zernio, por si se perdió algún webhook de contacto.
     if (!result.error) await syncContactTags(db, context, apiKey);
     summary.push({

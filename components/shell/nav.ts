@@ -110,6 +110,6 @@ export const MODULES: NavModule[] = [
     href: "/facturacion",
     label: "Gestor de Facturación",
     icon: "facturacion",
-    available: false,
+    available: true,
   },
 ];

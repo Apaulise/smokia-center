@@ -1,5 +1,6 @@
 import { PlannerView } from "@/components/brand/planner/planner-view";
 import { WeekSummaryStrip } from "@/components/brand/planner/week-summary";
+import { ContentAttribution } from "@/components/leads/execution/content-attribution";
 import { Crumbs } from "@/components/ui/card";
 import { HeaderBar } from "@/components/ui/page-header";
 import { PeriodNav, ViewToggle, type CalendarView } from "@/components/shell/calendar-nav";
@@ -96,7 +97,12 @@ export default async function PlanificadorPage({ searchParams }: { searchParams:
           />
         }
         toggle={<ViewToggle basePath={BASE_PATH} view={view} date={anchor} views={VIEWS} />}
-        strip={<WeekSummaryStrip summary={summary} weekLabel={weekLabel(summaryDays)} hasWinners={hasWinners} />}
+        strip={
+          <>
+            <WeekSummaryStrip summary={summary} weekLabel={weekLabel(summaryDays)} hasWinners={hasWinners} />
+            <ContentAttribution days={30} compact />
+          </>
+        }
       />
     </>
   );

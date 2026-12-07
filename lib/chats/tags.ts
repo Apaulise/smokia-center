@@ -11,7 +11,7 @@
 // Zernio es la fuente de verdad: un evento es una señal y se vuelve a pedir el
 // contacto entero, así que reenvíos y desorden no dejan el set mal.
 
-import type { AutomationRunRow, ChatsClient } from "@/lib/chats/db";
+import type { ChatsClient } from "@/lib/chats/db";
 import type { AccountContext, IngestResult } from "@/lib/chats/ingest";
 import { getContact, getContactChannels, listContacts, ZernioError } from "@/lib/chats/zernio";
 
@@ -160,53 +160,14 @@ export async function recordWorkflowRun(
   if (error) return { ok: true, changed: false }; // Migración sin aplicar: no hay piezas que medir.
   if (!automation) return { ok: true, changed: false };
 
-  let conversationId: string | null = null;
-  if (event.conversationId) {
-    const { data: conversation } = await db
-      .from("conversations")
-      .select("id, source_automation_id")
-      .eq("owner_id", ownerId)
-      .eq("channel_account_id", automation.channel_account_id)
-      .eq("zernio_conversation_id", event.conversationId)
-      .maybeSingle();
-    if (conversation) {
-      conversationId = conversation.id;
-      if (!conversation.source_automation_id) {
-        await db.from("conversations").update({ source_automation_id: automation.id }).eq("id", conversation.id).eq("owner_id", ownerId);
-      }
-    }
-  }
-
-  const { data: existing } = await db
-    .from("automation_runs")
-    .select("id, status, conversation_id")
-    .eq("owner_id", ownerId)
-    .eq("zernio_execution_id", event.executionId)
-    .maybeSingle();
-
-  if (existing) {
-    // Un "started" que llega tarde no pisa un final ya registrado.
-    const patch: Partial<AutomationRunRow> = {};
-    if (event.status !== "running") {
-      patch.status = event.status;
-      patch.finished_at = event.occurredAt;
-    }
-    if (!existing.conversation_id && conversationId) patch.conversation_id = conversationId;
-    if (Object.keys(patch).length === 0) return { ok: true, changed: false };
-    await db.from("automation_runs").update(patch).eq("id", existing.id).eq("owner_id", ownerId);
-    return { ok: true, changed: true };
-  }
-
-  const { error: insertError } = await db.from("automation_runs").insert({
-    owner_id: ownerId,
-    automation_id: automation.id,
-    zernio_execution_id: event.executionId,
-    conversation_id: conversationId,
-    status: event.status,
-    started_at: event.status === "running" ? event.occurredAt : null,
-    finished_at: event.status === "running" ? null : event.occurredAt,
+  const { data: changed, error: writeError } = await db.rpc("record_content_workflow_run", {
+    p_owner: ownerId,
+    p_automation: automation.id,
+    p_execution: event.executionId,
+    p_conversation_id: event.conversationId,
+    p_status: event.status,
+    p_at: event.occurredAt,
   });
-  // Dos entregas del mismo evento en paralelo: el unique avisa y la segunda no hace nada.
-  if (insertError && insertError.code !== "23505") return { ok: false, error: "No se pudo registrar la ejecución." };
-  return { ok: true, changed: !insertError };
+  if (writeError) return { ok: false, error: "No se pudo registrar la ejecución." };
+  return { ok: true, changed: Boolean(changed) };
 }

@@ -16,13 +16,12 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { BrandLockup } from "@/components/shell/brand-lockup";
 import { CommandPalette } from "@/components/shell/command-palette";
 import { MODULES, type NavModule } from "@/components/shell/nav";
 import { usePendingPath } from "@/components/shell/navigation-state";
-import { ProfileAvatar } from "@/components/shell/profile-avatar";
 import { ThemeToggle } from "@/components/shell/theme-toggle";
 import { useCommandShortcuts } from "@/components/shell/use-command-shortcuts";
 import { Dialog } from "@/components/ui/dialog";
@@ -71,13 +70,11 @@ function isModuleActive(pathname: string, module: NavModule) {
 }
 
 export function Sidebar({
-  name,
-  avatarUrl,
+  profile,
   badges,
 }: {
-  name: string;
-  avatarUrl: string | null;
-  badges?: Record<string, number>;
+  profile: ReactNode;
+  badges?: Record<string, ReactNode>;
 }) {
   const currentPathname = usePathname();
   // Ruta efectiva: la que se está abriendo, si hay una. El ítem activo del menú
@@ -236,13 +233,7 @@ export function Sidebar({
           </div>
           {collapsed ? <ThemeToggle variant="icon" className="hidden lg:flex" /> : null}
 
-          <div
-            className={cn("flex items-center gap-2.5 px-1.5 pt-2", collapsed && "lg:justify-center lg:px-0")}
-            title={collapsed ? name : undefined}
-          >
-            <ProfileAvatar url={avatarUrl} name={name} className="size-[30px] text-xs" />
-            <span className={cn("min-w-0 flex-1 truncate text-[13px] text-lm-ink", collapsed && "lg:hidden")}>{name}</span>
-          </div>
+          <div className={cn("flex items-center gap-2.5 px-1.5 pt-2", collapsed && "lg:justify-center lg:px-0 lg:[&>span+span]:hidden")}>{profile}</div>
         </div>
     </>
   );
@@ -309,7 +300,7 @@ function ChildNav({
 }: {
   module: NavModule;
   pathname: string;
-  badges?: Record<string, number>;
+  badges?: Record<string, ReactNode>;
   collapsed: boolean;
   onNavigate: () => void;
 }) {
@@ -359,7 +350,7 @@ function ChildNav({
             onClick={onNavigate}
             aria-current={active ? "page" : undefined}
             aria-label={collapsed ? child.label : undefined}
-            title={collapsed ? (badge ? `${child.label} · ${badge}` : child.label) : undefined}
+            title={collapsed ? child.label : undefined}
             className={cn(
               RAIL_ROW,
               active ? "font-medium text-lm-ink hover:bg-transparent" : "text-lm-ink-2",
@@ -374,13 +365,8 @@ function ChildNav({
               strokeWidth={1.5}
             />
             <span className={cn("min-w-0 flex-1 truncate", collapsed && "lg:hidden")}>{child.label}</span>
-            {badge ? (
-              <>
-                <span className={cn("shrink-0 font-mono text-[11px] text-lm-ink-3", collapsed && "lg:hidden")}>{badge}</span>
-                {/* Colapsado no entra el número: queda un punto que avisa que hay algo. */}
-                {collapsed ? <span className="absolute top-1.5 right-1.5 hidden size-1.5 rounded-full bg-lm-signal lg:block" aria-hidden /> : null}
-              </>
-            ) : null}
+            {badge ? <span className={cn("shrink-0 font-mono text-[11px] text-lm-ink-3 empty:hidden",
+              collapsed && "lg:absolute lg:top-1.5 lg:right-1.5 lg:size-1.5 lg:overflow-hidden lg:rounded-full lg:bg-lm-signal lg:text-transparent")}>{badge}</span> : null}
           </Link>
         );
       })}

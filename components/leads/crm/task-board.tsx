@@ -29,7 +29,8 @@ const priorityTones: Record<Priority, { text: string; swatch: string }> = {
 };
 const priorityOptions = priorities.map((value) => ({ value, label: priorityLabels[value], swatch: priorityTones[value].swatch }));
 const moveOptions = [
-  { value: "pending", label: "Pendiente" }, { value: "in_progress", label: "En curso" }, { value: "done", label: "Completada" },
+  { value: "pending", label: "Pendiente" }, { value: "in_progress", label: "En curso" },
+  { value: "review", label: "En revisión" }, { value: "done", label: "Completada" },
 ];
 
 function boardCards(board: HTMLDivElement) {
@@ -189,7 +190,7 @@ function TaskRow({ task, people, contexts, projects, fixed, fixedProject, kanban
             <span aria-hidden className="size-1.5 rounded-full bg-current" />Prioridad {priorityLabels[task.priority].toLowerCase()}
           </span>
           {task.due_date ? <time dateTime={task.due_date}>{taskDate(task.due_date)}</time> : null}
-          {!kanban && task.status === "in_progress" ? <span>En curso</span> : null}
+          {!kanban && (task.status === "in_progress" || task.status === "review") ? <span>{taskStatusLabels[task.status]}</span> : null}
           {links.map((context) => <Link key={contextKey(context)} className="font-medium wrap-anywhere text-lm-signal-text underline-offset-2 hover:underline focus-visible:lm-focus" href={contextHref(context.kind, context.id)}>{context.label}</Link>)}
           {project && project.id !== fixedProject?.id ? <Link className="font-medium wrap-anywhere text-lm-signal-text underline-offset-2 hover:underline focus-visible:lm-focus" href={`/leads/proyectos/${project.id}`}>{project.label}</Link> : null}
         </div>
@@ -399,7 +400,7 @@ export function TaskBoard({ tasks, people, contexts, projects, userId, today, fi
       </div>
       {message ? <p role={message.error ? "alert" : "status"} className={message.error ? "text-sm text-lm-danger" : "sr-only"}>{message.text}</p> : null}
       {kanban ? (
-        <div ref={boardElement} className="grid min-w-0 gap-3 @min-[42rem]:grid-cols-3" aria-label="Tablero de tareas">
+        <div ref={boardElement} className="grid min-w-0 gap-3 @min-[32rem]:grid-cols-2 @min-[60rem]:grid-cols-4" aria-label="Tablero de tareas">
           {taskStatuses.map((status) => {
             const rows = visible.filter((task) => task.status === status);
             const color = board?.colors[status] ?? defaultColumnColors[status];

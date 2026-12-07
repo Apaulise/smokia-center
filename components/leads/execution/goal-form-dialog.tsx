@@ -68,7 +68,7 @@ function GoalFormDialog({ initial, onClose }: { initial: ChainInputs; onClose: (
               defaultValue={initial.monthlyRevenueTarget}
             />
           </Field>
-          <Field label="Ticket promedio (USD)" htmlFor="avgTicket" hint="A ojo, hasta que exista Facturación.">
+          <Field label="Ticket promedio (USD)" htmlFor="avgTicket">
             <Input id="avgTicket" name="avgTicket" type="number" min={1} step="any" mono required defaultValue={initial.avgTicket} />
           </Field>
         </div>

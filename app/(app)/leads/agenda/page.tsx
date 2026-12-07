@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+
 import { AgendaView } from "@/components/leads/agenda/agenda-view";
 import { AgendaScopeToggle, type AgendaScope } from "@/components/leads/agenda/agenda-scope-toggle";
 import { NextAppointmentPanel } from "@/components/leads/agenda/next-appointment-panel";
@@ -45,18 +47,28 @@ export default async function AgendaPage({ searchParams }: { searchParams: Promi
   const user = await getCurrentUser();
   if (!user) return null;
 
-  const [leads, briefing, members, teamAgendaAvailable] = await Promise.all([
+  const monthStart = startOfMonthIso(anchor);
+  const weekStart = startOfWeekIso(anchor);
+  const days = view === "mes" ? monthGridDays(monthStart) : view === "semana" ? weekDays(weekStart) : [];
+  const rangeStart = isoDateToUtcInstant(days[0] ?? today);
+  const rangeEnd = isoDateToUtcInstant(addDaysIso(days[days.length - 1] ?? today, 1));
+  const requestedTeam = params.scope === "team";
+  const readAppointments = (team: boolean) => view === "lista"
+    ? team ? listTeamUpcomingAppointments() : listUpcomingAppointmentsList()
+    : team ? listTeamAppointmentsInRange(rangeStart, rangeEnd) : listAppointmentsInRange(rangeStart, rangeEnd);
+  const [leads, members, teamAgendaAvailable, requestedAppointments] = await Promise.all([
     listLeadsLite(),
-    getNextAppointmentBriefing(),
     getTeamDirectory(),
     isTeamAgendaAvailable(),
+    requestedTeam ? readAppointments(true).catch(() => null) : readAppointments(false),
   ]);
   const hasTeam = members.length > 1;
-  const scope: AgendaScope = params.scope === "team" && hasTeam && teamAgendaAvailable ? "team" : "mine";
+  const scope: AgendaScope = requestedTeam && hasTeam && teamAgendaAvailable && requestedAppointments !== null ? "team" : "mine";
+  const appointments = requestedTeam && scope === "mine" ? await readAppointments(false) : requestedAppointments ?? [];
   const scopeToggle = <AgendaScopeToggle scope={scope} view={view} date={anchor} hasTeam={hasTeam} teamAvailable={teamAgendaAvailable} />;
+  const briefingPanel = scope === "mine" ? <Suspense fallback={null}><UpcomingBriefing /></Suspense> : null;
 
   if (view === "lista") {
-    const appointments = scope === "team" ? await listTeamUpcomingAppointments() : await listUpcomingAppointmentsList();
     return (
       <>
         <HeaderBar breadcrumb="Gestor de Leads / Agenda" />
@@ -71,21 +83,13 @@ export default async function AgendaPage({ searchParams }: { searchParams: Promi
               <AgendaView view={view} days={[]} today={today} appointments={appointments} leads={leads} scope={scope} members={members} currentUserId={user.id} />
             </div>
           </div>
-          {scope === "mine" ? <NextAppointmentPanel briefing={briefing} /> : null}
+          {briefingPanel}
         </div>
       </>
     );
   }
 
   if (view === "semana") {
-    const weekStart = startOfWeekIso(anchor);
-    const days = weekDays(weekStart);
-    const rangeStart = isoDateToUtcInstant(days[0]);
-    const rangeEnd = isoDateToUtcInstant(addDaysIso(days[6], 1));
-    const appointments = scope === "team"
-      ? await listTeamAppointmentsInRange(rangeStart, rangeEnd)
-      : await listAppointmentsInRange(rangeStart, rangeEnd);
-
     return (
       <>
         <HeaderBar breadcrumb="Gestor de Leads / Agenda" />
@@ -105,19 +109,11 @@ export default async function AgendaPage({ searchParams }: { searchParams: Promi
               <AgendaView view={view} days={days} today={today} appointments={appointments} leads={leads} scope={scope} members={members} currentUserId={user.id} />
             </div>
           </div>
-          {scope === "mine" ? <NextAppointmentPanel briefing={briefing} /> : null}
+          {briefingPanel}
         </div>
       </>
     );
   }
-
-  const monthStart = startOfMonthIso(anchor);
-  const days = monthGridDays(monthStart);
-  const rangeStart = isoDateToUtcInstant(days[0]);
-  const rangeEnd = isoDateToUtcInstant(addDaysIso(days[days.length - 1], 1));
-  const appointments = scope === "team"
-    ? await listTeamAppointmentsInRange(rangeStart, rangeEnd)
-    : await listAppointmentsInRange(rangeStart, rangeEnd);
 
   return (
     <>
@@ -148,10 +144,14 @@ export default async function AgendaPage({ searchParams }: { searchParams: Promi
             />
           </div>
         </div>
-        {scope === "mine" ? <NextAppointmentPanel briefing={briefing} /> : null}
+        {briefingPanel}
       </div>
     </>
   );
+}
+
+async function UpcomingBriefing() {
+  return <NextAppointmentPanel briefing={await getNextAppointmentBriefing()} />;
 }
 
 function PeriodNav({ scope, ...props }: { view: View; prev: string; next: string; today: string; scope: AgendaScope }) {
