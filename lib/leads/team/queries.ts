@@ -1,4 +1,5 @@
 import { cache } from "react";
+import type { AppointmentWithLead } from "@/lib/leads/queries";
 
 import type { SalesGoal, ExecutionMetrics, DailyContacts } from "@/lib/leads/execution/queries";
 import type { ProspectingFunnel } from "@/lib/leads/queries";
@@ -27,15 +28,16 @@ export const getTeamDirectory = cache(async function getTeamDirectory(): Promise
   return (data ?? []).map((row) => ({ ownerId: row.owner_id, name: row.name, avatarUrl: row.avatar_url }));
 });
 
-export type TeamAppointment = Database["public"]["Tables"]["appointments"]["Row"] & {
-  leads: Pick<Database["public"]["Tables"]["leads"]["Row"], "id" | "name" | "status"> | null;
-};
+export type TeamAppointment = AppointmentWithLead;
 
 function mapTeamAppointment(row: Database["public"]["Functions"]["team_appointments"]["Returns"][number]): TeamAppointment {
   return {
     id: row.id,
     owner_id: row.owner_id,
     lead_id: row.lead_id,
+    client_id: row.client_id ?? null,
+    call_type: row.call_type ?? null,
+    call_outcome: row.call_outcome ?? null,
     title: row.title,
     starts_at: row.starts_at,
     ends_at: row.ends_at,
@@ -44,6 +46,7 @@ function mapTeamAppointment(row: Database["public"]["Functions"]["team_appointme
     notes: row.notes,
     created_at: row.created_at,
     updated_at: row.updated_at,
+    crm_clients: row.client_id && row.client_name ? { id: row.client_id, name: row.client_name } : null,
     leads: row.lead_id && row.lead_name && row.lead_status
       ? { id: row.lead_id, name: row.lead_name, status: row.lead_status }
       : null,

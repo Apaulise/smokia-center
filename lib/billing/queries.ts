@@ -12,6 +12,19 @@ export const listBillingEntries = cache(async () => {
   return { ready: !error, entries: data };
 });
 
+export const listBillingExpenses = cache(async () => {
+  const db = asBilling(await createClient());
+  const [membership, { data, error }] = await Promise.all([
+    db.from("team_members").select("team_id").maybeSingle(),
+    readCrmPages((from, to) => db.from("crm_billing_expenses")
+      .select("id,title,category,currency,spent_on,amount_minor,voided,version")
+      .order("spent_on", { ascending: false }).order("id").range(from, to)),
+  ]);
+  if (membership.error && !missingCrm(membership.error)) throw new Error("No se pudo verificar el equipo de Finanzas.");
+  if (error && !missingCrm(error)) throw new Error("No se pudieron cargar los gastos de Finanzas.");
+  return { ready: !error && !membership.error, canManage: Boolean(membership.data), expenses: data };
+});
+
 export const listBillingClients = cache(async () => {
   const db = await createClient();
   const { data, error } = await readCrmPages((from, to) =>

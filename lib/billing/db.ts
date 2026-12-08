@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
+import type { FinanceExpense, FinanceExpenseInput } from "./finance";
 import type { BillingEntry, BillingInput } from "./model";
 
 type BillingDatabase = Omit<Database, "public"> & {
@@ -9,6 +10,12 @@ type BillingDatabase = Omit<Database, "public"> & {
         Row: BillingEntry;
         Insert: BillingInput;
         Update: Partial<BillingInput>;
+        Relationships: [];
+      };
+      crm_billing_expenses: {
+        Row: FinanceExpense & { request_id: string };
+        Insert: FinanceExpenseInput & { request_id: string };
+        Update: Partial<FinanceExpenseInput>;
         Relationships: [];
       };
     };

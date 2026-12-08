@@ -69,6 +69,7 @@ export function ProjectEditor({ project, people, clients, clientId, hasTasks = f
 }) {
   const id = useId();
   const title = project ? "Editar proyecto" : "Nuevo proyecto";
+  const initialClient = project?.client_id ?? clientId ?? (clients.length === 1 ? clients[0].value : "");
   const assignees = project ? project.assigneeIds.filter((id) => people.some((person) => person.id === id))
     : people.slice(0, 1).map((person) => person.id);
   return (
@@ -78,26 +79,33 @@ export function ProjectEditor({ project, people, clients, clientId, hasTasks = f
         <Input className={controlSize} id={`${id}-name`} name="name" required maxLength={160} defaultValue={project?.name} />
       </Field>
       <Field label="Cliente" htmlFor={`${id}-client`} hint={hasTasks ? "El cliente queda fijo mientras haya tareas asociadas." : undefined}>
-        <CrmPicker label="Cliente" id={`${id}-client`} name="client_id" initial={project?.client_id ?? clientId ?? ""}
+        <CrmPicker label="Cliente" id={`${id}-client`} name="client_id" initial={initialClient}
           placeholder="Elegí el cliente" disabled={hasTasks} options={clients} />
       </Field>
-      <Field label="Estado" htmlFor={`${id}-status`}>
-        <CrmPicker label="Estado" id={`${id}-status`} name="status" initial={project?.status ?? "planned"}
-          options={projectStatuses.map((value) => ({ value, label: projectStatusLabels[value] }))} />
+      <Field label="Fecha de entrega" htmlFor={`${id}-due`}>
+        <Input className={controlSize} id={`${id}-due`} name="due_on" type="date" defaultValue={project?.due_on ?? ""} />
       </Field>
-      <Field label="Responsables" htmlFor={`${id}-people`}>
-        <CrmPicker multiple label="Responsables" id={`${id}-people`} name="assignees" initial={assignees} placeholder="Sin responsable"
-          options={people.map((person) => ({ value: person.id, label: person.label }))} />
-      </Field>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Fecha de inicio" htmlFor={`${id}-start`}>
-          <Input className={controlSize} id={`${id}-start`} name="starts_on" type="date" defaultValue={project?.starts_on ?? ""} />
-        </Field>
-        <Field label="Fecha de entrega" htmlFor={`${id}-due`}>
-          <Input className={controlSize} id={`${id}-due`} name="due_on" type="date" defaultValue={project?.due_on ?? ""} />
-        </Field>
-      </div>
-      <ProjectStages project={project} />
+      <details open={project ? true : undefined} className="rounded-lm-md border border-lm-line">
+        <summary className="cursor-pointer rounded-lm-md px-3 py-3 text-sm font-medium text-lm-ink focus-visible:lm-focus">
+          Estado, responsables y etapas
+        </summary>
+        <div className="grid gap-4 px-3 pb-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Estado" htmlFor={`${id}-status`}>
+              <CrmPicker label="Estado" id={`${id}-status`} name="status" initial={project?.status ?? "planned"}
+                options={projectStatuses.map((value) => ({ value, label: projectStatusLabels[value] }))} />
+            </Field>
+            <Field label="Fecha de inicio" htmlFor={`${id}-start`}>
+              <Input className={controlSize} id={`${id}-start`} name="starts_on" type="date" defaultValue={project?.starts_on ?? ""} />
+            </Field>
+          </div>
+          <Field label="Responsables" htmlFor={`${id}-people`}>
+            <CrmPicker multiple label="Responsables" id={`${id}-people`} name="assignees" initial={assignees} placeholder="Sin responsable"
+              options={people.map((person) => ({ value: person.id, label: person.label }))} />
+          </Field>
+          <ProjectStages project={project} />
+        </div>
+      </details>
     </CrmEditor>
   );
 }

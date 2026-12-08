@@ -1,4 +1,5 @@
 import { ArrowUpRight, Building2 } from "lucide-react";
+import Form from "next/form";
 import Link from "next/link";
 import { ClientEditor } from "@/components/leads/crm/client-editor";
 import { CrmPicker } from "@/components/leads/crm/picker";
@@ -6,6 +7,7 @@ import { actionSize, controlSize } from "@/components/leads/crm/styles";
 import { CrmUnavailable } from "@/components/leads/crm/sections";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
+import { Kpi, KpiRow } from "@/components/ui/kpi-row";
 import { HeaderBar, PageHeading } from "@/components/ui/page-header";
 import { clientStatuses, clientStatusLabels, matchesAssignee, type Contact } from "@/lib/crm/model";
 import { getTaskPeople, listClients } from "@/lib/crm/queries";
@@ -39,12 +41,18 @@ export default async function ClientsPage({ searchParams }: PageProps<"/leads/cl
   return (
     <>
       <HeaderBar breadcrumb="Gestor de Leads / Clientes" />
-      <div className="mx-auto grid w-full max-w-5xl gap-6 px-4 py-7 sm:px-6 lg:px-8">
+      <div className="mx-auto grid w-full max-w-[1500px] gap-6 px-4 py-7 sm:px-6 lg:px-8">
         <PageHeading title="Clientes" description="Encontrá los contactos y pendientes de las empresas del equipo." action={ready ? <ClientEditor people={people} /> : null} />
         {ready ? (
           <>
+            <KpiRow>
+              <Kpi label="Clientes" value={clients.length} />
+              <Kpi label="Activos" value={clients.filter((client) => client.status === "active").length} signal mark />
+              <Kpi label="En onboarding" value={clients.filter((client) => client.status === "onboarding").length} />
+              <Kpi label="En renovación" value={clients.filter((client) => client.status === "renewal").length} />
+            </KpiRow>
             <search aria-label="Buscar clientes">
-              <form key={JSON.stringify([query, status, assignee])} action="/leads/clientes" method="get" className="flex flex-wrap items-end gap-3">
+              <Form key={JSON.stringify([query, status, assignee])} action="/leads/clientes" className="flex flex-wrap items-end gap-3 rounded-lm-lg border border-lm-line bg-lm-surface/70 p-3 sm:p-4">
                 <Field htmlFor="clients-query" label="Empresa o contacto" className="min-w-0 flex-1 basis-48">
                   <Input className={controlSize} id="clients-query" name="q" type="search" defaultValue={query} maxLength={160} />
                 </Field>
@@ -59,19 +67,20 @@ export default async function ClientsPage({ searchParams }: PageProps<"/leads/cl
                 </Field>
                 <Button type="submit" className={actionSize}>Buscar</Button>
                 {query || status || assignee ? <ButtonLink href="/leads/clientes" variant="ghost" className={actionSize}>Limpiar</ButtonLink> : null}
-              </form>
+              </Form>
             </search>
             {filtered.length ? (
-              <ul className="overflow-hidden rounded-lm-lg border border-lm-line">
+              <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
                 {filtered.map((client) => {
                   const people = byClient.get(client.id) ?? [];
                   return (
-                    <li key={client.id} className="border-b border-lm-line last:border-b-0">
-                      <Link href={`/leads/clientes/${client.id}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-3 py-3 hover:bg-lm-ink/5 focus-visible:lm-focus sm:px-4">
+                    <li key={client.id} className="min-w-0">
+                      <Link href={`/leads/clientes/${client.id}`} prefetch={false} className="grid h-full min-h-23 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-lm-lg border border-lm-line bg-lm-surface/70 px-3 py-3 motion-safe:transition-colors hover:border-lm-signal/40 hover:bg-lm-ink/5 focus-visible:lm-focus sm:px-4">
                         <span className="grid size-9 place-items-center rounded-lm-md bg-lm-signal-soft text-lm-signal-text"><Building2 size={17} aria-hidden /></span>
                         <span className="min-w-0">
                           <span className="block font-semibold wrap-anywhere text-lm-ink">{client.name}</span>
-                          <span className="mt-1 block text-xs wrap-anywhere text-lm-ink-2">{clientStatusLabels[client.status]} · {client.assigneeIds.map((id) => names.get(id) ?? "Fuera del equipo").join(", ") || "Sin responsables"} · {people[0]?.name ?? "Sin contacto"}{people.length > 1 ? ` y ${people.length - 1} más` : ""}</span>
+                          <span className="mt-1 inline-flex rounded-full bg-lm-ink/6 px-2 py-0.5 text-xs text-lm-ink-2">{clientStatusLabels[client.status]}</span>
+                          <span className="mt-1.5 block text-xs wrap-anywhere text-lm-ink-2">{client.assigneeIds.map((id) => names.get(id) ?? "Fuera del equipo").join(", ") || "Sin responsables"} · {people[0]?.name ?? "Sin contacto"}{people.length > 1 ? ` y ${people.length - 1} más` : ""}</span>
                         </span>
                         <ArrowUpRight size={16} className="text-lm-ink-2" aria-hidden />
                       </Link>

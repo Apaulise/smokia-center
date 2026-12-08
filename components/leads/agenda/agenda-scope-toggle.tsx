@@ -4,16 +4,28 @@ import { Segmented, SegmentedLink } from "@/components/ui/tabs";
 
 export type AgendaScope = "mine" | "team";
 
-export function AgendaScopeToggle({ scope, view, date, hasTeam, teamAvailable }: { scope: AgendaScope; view: string; date: string; hasTeam: boolean; teamAvailable: boolean }) {
+export function AgendaScopeToggle({ scope, view, date, hasTeam, teamAvailable, type, list }: {
+  scope: AgendaScope;
+  view: string;
+  date: string;
+  hasTeam: boolean;
+  teamAvailable: boolean;
+  type?: string;
+  list?: string;
+}) {
   if (!hasTeam) return null;
+  const params = new URLSearchParams({ view, date });
+  if (type) params.set("type", type);
+  if (list) params.set("list", list);
+  const href = `/leads/agenda?${params.toString()}`;
 
   return (
     <Segmented>
-      <SegmentedLink href={`/leads/agenda?view=${view}&date=${date}`} active={scope === "mine"}>
+      <SegmentedLink href={href} active={scope === "mine"} aria-current={scope === "mine" ? "page" : undefined} className="h-10 sm:h-7">
         <UserRound className="mr-1.5 size-3.5" strokeWidth={1.5} /> Mi agenda
       </SegmentedLink>
       {teamAvailable ? (
-        <SegmentedLink href={`/leads/agenda?view=${view}&date=${date}&scope=team`} active={scope === "team"}>
+        <SegmentedLink href={`${href}&scope=team`} active={scope === "team"} aria-current={scope === "team" ? "page" : undefined} className="h-10 sm:h-7">
           <UsersRound className="mr-1.5 size-3.5" strokeWidth={1.5} /> Equipo
         </SegmentedLink>
       ) : (

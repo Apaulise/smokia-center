@@ -522,10 +522,11 @@ export async function listFollowUpQueue(limit = 200) {
 
 // ── Agenda (Plan §1.5) ───────────────────────────────────────────────────────
 
-const SELECT_APPOINTMENT_ROW = "*, leads(id, name, status)";
+const SELECT_APPOINTMENT_ROW = "*, leads(id, name, status), crm_clients(id, name)";
 
 export type AppointmentWithLead = Database["public"]["Tables"]["appointments"]["Row"] & {
   leads: Pick<Database["public"]["Tables"]["leads"]["Row"], "id" | "name" | "status"> | null;
+  crm_clients: Pick<Database["public"]["Tables"]["crm_clients"]["Row"], "id" | "name"> | null;
 };
 
 /** Turnos cuyo `starts_at` cae en `[startIso, endIso)` (instantes UTC ya resueltos) — vistas mes y semana. */
@@ -536,7 +537,8 @@ export async function listAppointmentsInRange(startIso: string, endIso: string) 
     .select(SELECT_APPOINTMENT_ROW)
     .gte("starts_at", startIso)
     .lt("starts_at", endIso)
-    .order("starts_at", { ascending: true });
+    .order("starts_at", { ascending: true })
+    .order("id");
   if (error) throw error;
   return (data ?? []) as AppointmentWithLead[];
 }
@@ -555,6 +557,7 @@ export async function listUpcomingAppointmentsList(limit = 100) {
     .select(SELECT_APPOINTMENT_ROW)
     .or(`starts_at.gte.${new Date().toISOString()},status.in.(AGENDADA,CONFIRMADA)`)
     .order("starts_at", { ascending: true })
+    .order("id")
     .limit(limit);
   if (error) throw error;
   return (data ?? []) as AppointmentWithLead[];

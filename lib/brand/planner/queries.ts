@@ -7,6 +7,13 @@ function withMedia(row: ContentItem): PlannerItem {
   return { ...row, media: parseItemMedia(row.media) };
 }
 
+export async function getPlannerItem(platform: BrandPlatform, id: string) {
+  const db = await createClient();
+  const { data, error } = await db.from("brand_content_items").select("*").eq("platform", platform).eq("id", id).maybeSingle();
+  if (error) throw error;
+  return data ? withMedia(data) : null;
+}
+
 /**
  * Las piezas que caen en el rango del calendario: las planificadas para esos
  * días y las ya publicadas en ellos. Una publicada se muestra en el día en que

@@ -41,6 +41,9 @@ export type Database = {
     Tables: {
       appointments: {
         Row: {
+          call_outcome: string | null
+          call_type: string | null
+          client_id: string | null
           created_at: string
           ends_at: string
           id: string
@@ -54,6 +57,9 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          call_outcome?: string | null
+          call_type?: string | null
+          client_id?: string | null
           created_at?: string
           ends_at: string
           id?: string
@@ -67,6 +73,9 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          call_outcome?: string | null
+          call_type?: string | null
+          client_id?: string | null
           created_at?: string
           ends_at?: string
           id?: string
@@ -80,6 +89,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "appointments_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "crm_clients"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "appointments_lead_id_fkey"
             columns: ["lead_id"]
@@ -3198,6 +3214,10 @@ export type Database = {
           p_to?: string
         }
         Returns: {
+          call_outcome: string | null
+          call_type: string | null
+          client_id: string | null
+          client_name: string | null
           created_at: string
           ends_at: string
           id: string

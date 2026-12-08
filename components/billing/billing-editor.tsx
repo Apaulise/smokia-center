@@ -7,7 +7,7 @@ import { actionSize, controlSize } from "@/components/leads/crm/styles";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
 import { saveBillingEntry } from "@/lib/billing/actions";
-import { currencies, type BillingEntry } from "@/lib/billing/model";
+import { currencies, type BillingCurrency, type BillingEntry } from "@/lib/billing/model";
 import type { ProjectOption } from "@/lib/crm/model";
 
 type Props = {
@@ -15,9 +15,11 @@ type Props = {
   clients: { id: string; name: string }[];
   projects: ProjectOption[];
   today: string;
+  currency?: BillingCurrency;
 };
 
 function EntryRows({ entry, today, kind }: Pick<Props, "entry" | "today"> & { kind: "item" | "payment" }) {
+  const prefix = useId();
   const items = kind === "item";
   const values = items ? entry?.items.map(({ detail, amount_minor }) => ({ value: detail, amount: amount_minor }))
     : entry?.payments.map(({ paid_on, amount_minor }) => ({ value: paid_on, amount: amount_minor }));
@@ -29,13 +31,13 @@ function EntryRows({ entry, today, kind }: Pick<Props, "entry" | "today"> & { ki
       <legend className="px-1 text-sm font-medium text-lm-ink">{items ? "Ítems del acuerdo" : "Cobros recibidos"}</legend>
       {rows.map(({ key, value, amount }, index) => (
         <div key={key} className="flex flex-wrap items-end gap-2">
-          <Field label={items ? "Concepto" : "Fecha de cobro"} htmlFor={kind + key + "-value"} className="min-w-36 flex-1">
-            <Input id={kind + key + "-value"} name={items ? "item_detail" : "payment_date"}
+          <Field label={items ? "Concepto" : "Fecha de cobro"} htmlFor={prefix + key + "-value"} className="min-w-36 flex-1">
+            <Input id={prefix + key + "-value"} name={items ? "item_detail" : "payment_date"}
               type={items ? "text" : "date"} defaultValue={value} required maxLength={items ? 180 : undefined}
               max={items ? undefined : today} className={controlSize} />
           </Field>
-          <Field label="Importe" htmlFor={kind + key + "-amount"} className="min-w-24 flex-1">
-            <Input id={kind + key + "-amount"} name={items ? "item_amount" : "payment_amount"} inputMode="decimal"
+          <Field label="Importe" htmlFor={prefix + key + "-amount"} className="min-w-24 flex-1">
+            <Input id={prefix + key + "-amount"} name={items ? "item_amount" : "payment_amount"} inputMode="decimal"
               defaultValue={amount === undefined ? "" : (amount / 100).toFixed(2)} required maxLength={14}
               className={controlSize} mono />
           </Field>
@@ -52,7 +54,7 @@ function EntryRows({ entry, today, kind }: Pick<Props, "entry" | "today"> & { ki
   );
 }
 
-function EntryFields({ entry, clients, projects, today }: Props) {
+function EntryFields({ entry, clients, projects, today, currency }: Props) {
   const prefix = useId();
   const [client, setClient] = useState(entry?.client_id ?? "");
   const [project, setProject] = useState(entry?.project_id ?? "");
@@ -90,7 +92,7 @@ function EntryFields({ entry, clients, projects, today }: Props) {
         </Field>
         <Field label="Moneda" htmlFor={prefix + "-currency"} hint={hasPayments ? "Moneda de los cobros registrados." : undefined}>
           {hasPayments && <input type="hidden" name="currency" value={entry?.currency} />}
-          <Select id={prefix + "-currency"} name={hasPayments ? undefined : "currency"} defaultValue={entry?.currency ?? "USD"}
+          <Select id={prefix + "-currency"} name={hasPayments ? undefined : "currency"} defaultValue={entry?.currency ?? currency ?? "USD"}
             disabled={hasPayments} className={controlSize}>
             {currencies.map((currency) => <option key={currency} value={currency}>{currency}</option>)}
           </Select>
@@ -111,7 +113,8 @@ function EntryFields({ entry, clients, projects, today }: Props) {
 export function BillingEditor(props: Props) {
   const { entry } = props;
   return (
-    <CrmEditor title={entry ? "Editar acuerdo" : "Nuevo acuerdo"} trigger={entry ? "Editar" : <><Plus size={16} /> Nuevo acuerdo</>}
+    <CrmEditor title={entry ? "Editar acuerdo" : "Nuevo acuerdo"} description={entry?.title}
+      trigger={entry ? <>Editar <span className="sr-only">{entry.title}</span></> : <><Plus size={16} aria-hidden /> Nuevo acuerdo</>}
       action={saveBillingEntry} revision={entry ? String(entry.version) : undefined} submit="Guardar acuerdo" primary={!entry}>
       <EntryFields {...props} />
     </CrmEditor>

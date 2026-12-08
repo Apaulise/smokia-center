@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
+import { AgencyNavigation } from "@/components/agency/navigation";
 import { ProfileAvatar } from "@/components/shell/profile-avatar";
 import { Sidebar } from "@/components/shell/sidebar";
 import { countKnowledgeNotes } from "@/lib/brand/knowledge/queries";
@@ -57,7 +58,10 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         }}
       />
       {/* overflow-clip y no hidden: recorta las esquinas sin volverse contenedor de scroll, así `sticky` sigue pegándose a la ventana. */}
-      <main className="lm-stage lm-touch-controls min-w-0 flex-1 lg:overflow-clip lg:rounded-lm-2xl">{children}</main>
+      <main className="lm-stage lm-touch-controls min-w-0 flex-1 lg:overflow-clip lg:rounded-lm-2xl">
+        <AgencyNavigation />
+        {children}
+      </main>
     </div>
   );
 }

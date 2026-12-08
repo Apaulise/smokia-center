@@ -3,14 +3,17 @@
 import { Check, GripVertical, Plus, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useId, useLayoutEffect, useOptimistic, useRef, useState, useTransition } from "react";
+import { useId, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Segmented, SegmentedButton } from "@/components/ui/tabs";
 import { CrmEditor } from "@/components/leads/crm/editor";
 import { CrmPicker } from "@/components/leads/crm/picker";
+import { ProjectTaskProgress } from "@/components/leads/crm/project-progress";
+import { ProjectQuickTask } from "@/components/leads/crm/project-quick-task";
 import { actionSize, controlSize } from "@/components/leads/crm/styles";
 import { moveCrmTask, saveBoardColor, saveCrmTask } from "@/lib/crm/actions";
+import { getProjectTaskOptions } from "@/lib/crm/projects/task-options";
 import {
   columnColorLabels, columnColors, contextColumns, contextHref, defaultColumnColors, matchesAssignee,
   priorities, priorityLabels, taskDate, taskGroup, taskGroups, taskStatuses, taskStatusLabels,
@@ -98,7 +101,62 @@ function TaskLinks({ task, contexts, projects, fixed, defaultProject }: {
   );
 }
 
-function TaskEditor({ task, people, contexts, projects, fixed, defaultProject, primary = false, onChanged }: {
+type LoadTaskOptions = () => ReturnType<typeof getProjectTaskOptions>;
+
+function ProjectTaskLinks({ task, defaultProject, loadOptions }: {
+  task?: Task;
+  defaultProject?: ProjectOption;
+  loadOptions: LoadTaskOptions;
+}) {
+  const [options, setOptions] = useState<Awaited<ReturnType<LoadTaskOptions>> | null>(null);
+  const [error, setError] = useState(false);
+  const [pending, start] = useTransition();
+
+  function load() {
+    if (options || pending) return;
+    setError(false);
+    start(async () => {
+      try {
+        setOptions(await loadOptions());
+      } catch {
+        setError(true);
+      }
+    });
+  }
+
+  return (
+    <>
+      {!options ? (
+        <>
+          <input type="hidden" name="origin" value={task ? "preserve" : ""} />
+          {!task && defaultProject ? (
+            <>
+              <input type="hidden" name="client_id" value={defaultProject.clientId} />
+              <input type="hidden" name="project_id" value={defaultProject.id} />
+            </>
+          ) : null}
+        </>
+      ) : null}
+      <details className="rounded-lm-md border border-lm-line" onToggle={(event) => {
+        if (event.currentTarget.open && !error) load();
+      }}>
+        <summary className="cursor-pointer rounded-lm-md px-3 py-3 text-sm font-medium text-lm-ink focus-visible:lm-focus">
+          Cliente, proyecto y origen
+        </summary>
+        <div className="grid gap-3 px-3 pb-3">
+          {options ? <TaskLinks task={task} defaultProject={defaultProject} {...options} /> : error ? (
+            <>
+              <p role="alert" className="text-sm text-lm-danger">No se pudieron cargar las opciones de vínculos.</p>
+              <Button type="button" onClick={load} className={`${actionSize} w-fit`}>Reintentar</Button>
+            </>
+          ) : <p role="status" className="text-sm text-lm-ink-2">Cargando opciones...</p>}
+        </div>
+      </details>
+    </>
+  );
+}
+
+function TaskEditor({ task, people, contexts, projects, fixed, defaultProject, primary = false, onChanged, loadOptions }: {
   task?: Task;
   people: PersonOption[];
   contexts: TaskContext[];
@@ -107,6 +165,7 @@ function TaskEditor({ task, people, contexts, projects, fixed, defaultProject, p
   defaultProject?: ProjectOption;
   primary?: boolean;
   onChanged?: () => void;
+  loadOptions?: LoadTaskOptions;
 }) {
   const id = useId();
   const assignees = task ? task.assigneeIds.filter((personId) => people.some((person) => person.id === personId)) : people.slice(0, 1).map((person) => person.id);
@@ -138,12 +197,14 @@ function TaskEditor({ task, people, contexts, projects, fixed, defaultProject, p
         <CrmPicker multiple label="Responsables" id={`${id}-assignee`} name="assignees" initial={assignees}
           options={people.map((person) => ({ value: person.id, label: person.label }))} placeholder="Sin responsable" />
       </Field>
-      <TaskLinks task={task} contexts={contexts} projects={projects} fixed={fixed} defaultProject={defaultProject} />
+      {loadOptions ? <ProjectTaskLinks task={task} defaultProject={defaultProject} loadOptions={loadOptions} /> : (
+        <TaskLinks task={task} contexts={contexts} projects={projects} fixed={fixed} defaultProject={defaultProject} />
+      )}
     </CrmEditor>
   );
 }
 
-function TaskRow({ task, people, contexts, projects, fixed, fixedProject, kanban, pending, dragging, onChanged, onMove, onDrag }: {
+function TaskRow({ task, people, contexts, projects, fixed, fixedProject, kanban, pending, dragging, onChanged, onMove, onDrag, loadOptions }: {
   task: Task;
   people: PersonOption[];
   contexts: TaskContext[];
@@ -156,6 +217,7 @@ function TaskRow({ task, people, contexts, projects, fixed, fixedProject, kanban
   onChanged?: () => void;
   onMove: (task: Task, status: TaskStatus, restoreFocus?: boolean) => void;
   onDrag: (id: string | null) => void;
+  loadOptions?: LoadTaskOptions;
 }) {
   const links = contexts.filter((item) => task[contextColumns[item.kind]] === item.id &&
     (item.kind !== fixed?.kind || item.id !== fixed?.id));
@@ -196,7 +258,7 @@ function TaskRow({ task, people, contexts, projects, fixed, fixedProject, kanban
         </div>
       </div>
       <div className="flex flex-wrap gap-1.5">
-        <TaskEditor task={task} people={people} contexts={contexts} projects={projects} fixed={fixed} onChanged={onChanged} />
+        <TaskEditor task={task} people={people} contexts={contexts} projects={projects} fixed={fixed} onChanged={onChanged} loadOptions={loadOptions} />
         {kanban ? (
           <div className="min-w-0 flex-1">
             <CrmPicker label={`Mover tarea ${task.title}`} value={task.status}
@@ -243,6 +305,7 @@ export function TaskBoard({ tasks, people, contexts, projects, userId, today, fi
   const [destination, setDestination] = useState<TaskStatus | null>(null);
   const [changingColor, setChangingColor] = useState<TaskStatus | null>(null);
   const moves = useRef(new Set<string>());
+  const loadOptions = fixedProject ? getProjectTaskOptions : undefined;
   const boardElement = useRef<HTMLDivElement>(null);
   const beforeMove = useRef<Map<string, DOMRect> | null>(null);
   const focusMoved = useRef<string | null>(null);
@@ -287,15 +350,19 @@ export function TaskBoard({ tasks, people, contexts, projects, userId, today, fi
       ?.querySelector<HTMLElement>("[aria-expanded]")?.focus({ preventScroll: true });
   }, [moving]);
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
-  const GroupHeading = fixed ? "h3" : "h2";
-  const visible = optimisticTasks.filter((task) => matchesAssignee(task.assigneeIds, assignee) && (!priority || task.priority === priority)
-    && (!client || task.client_id === client.id) && (!project || task.project_id === project.id))
-    .sort((left, right) => {
-      const priorityOrder = priorities.indexOf(left.priority) - priorities.indexOf(right.priority);
-      const dateOrder = (left.due_date ?? "9999-12-31").localeCompare(right.due_date ?? "9999-12-31");
-      return (kanban ? priorityOrder || dateOrder : dateOrder || priorityOrder) ||
-        (right.completed_at ?? right.created_at).localeCompare(left.completed_at ?? left.created_at);
-    });
+  const GroupHeading = fixed || fixedProject ? "h3" : "h2";
+  const clientId = client?.id;
+  const projectId = project?.id;
+  const sorted = useMemo(() => [...optimisticTasks].sort((left, right) => {
+    const priorityOrder = priorities.indexOf(left.priority) - priorities.indexOf(right.priority);
+    const dateOrder = (left.due_date ?? "9999-12-31").localeCompare(right.due_date ?? "9999-12-31");
+    return (kanban ? priorityOrder || dateOrder : dateOrder || priorityOrder) ||
+      (right.completed_at ?? right.created_at).localeCompare(left.completed_at ?? left.created_at);
+  }), [optimisticTasks, kanban]);
+  const visible = sorted.filter((task) => matchesAssignee(task.assigneeIds, assignee)
+    && (!priority || task.priority === priority)
+    && (!clientId || task.client_id === clientId)
+    && (!projectId || task.project_id === projectId));
   const groups = (Object.keys(taskGroups) as TaskGroup[]).map((group) => ({
     group,
     rows: visible.filter((task) => taskGroup(task, today) === group),
@@ -360,14 +427,21 @@ export function TaskBoard({ tasks, people, contexts, projects, userId, today, fi
 
   const renderTask = (task: Task) => (
     <TaskRow key={task.id} task={task} people={people} contexts={contexts} projects={projects} fixed={fixed} fixedProject={fixedProject}
-      kanban={kanban} pending={moving.includes(task.id)} dragging={draggedId === task.id} onChanged={onChanged} onMove={move} onDrag={drag} />
+      kanban={kanban} pending={moving.includes(task.id)} dragging={draggedId === task.id} onChanged={onChanged}
+      onMove={move} onDrag={drag} loadOptions={loadOptions} />
   );
 
   return (
     <div className="@container grid min-w-0 gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      {fixedProject ? (
+        <div className="grid gap-3 rounded-lm-lg border border-lm-line bg-lm-surface/50 p-3 sm:p-4">
+          <ProjectTaskProgress completed={optimisticTasks.filter((task) => task.status === "done").length} total={optimisticTasks.length} />
+          <ProjectQuickTask project={fixedProject} userId={userId} />
+        </div>
+      ) : null}
+      <div className="grid min-w-0 gap-3">
         {viewToggle ? (
-          <search aria-label="Filtros de tareas" className="flex flex-wrap gap-3">
+          <search aria-label="Filtros de tareas" className="grid grid-cols-2 gap-2.5 @min-[40rem]:grid-cols-4">
             <Field label="Responsable" htmlFor={`${id}-person`}>
               <CrmPicker label="Responsable" id={`${id}-person`} value={assignee} onChange={(value) => setFilter("responsable", value === userId ? "yo" : value)}
                 options={[{ value: "", label: "Todos" }, { value: "sin-responsable", label: "Sin responsable" },
@@ -387,17 +461,33 @@ export function TaskBoard({ tasks, people, contexts, projects, userId, today, fi
             </Field>
           </search>
         ) : null}
-        {viewToggle ? (
-          <div role="group" aria-label="Vista de tareas">
-            <Segmented>
-              <SegmentedButton className={actionSize} active={!kanban} onClick={() => setFilter("vista", "")}>Lista</SegmentedButton>
-              <SegmentedButton className={actionSize} active={kanban} onClick={() => setFilter("vista", "tablero")}>Tablero</SegmentedButton>
-            </Segmented>
-          </div>
-        ) : null}
-        <TaskEditor people={people} contexts={contexts} projects={projects} fixed={fixed}
-          defaultProject={fixedProject ?? project} primary={!fixed} onChanged={onChanged} />
+        <div className={`flex flex-wrap items-center gap-2.5 ${viewToggle ? "justify-between" : fixedProject ? "justify-end" : "justify-start"}`}>
+          {viewToggle ? (
+            <div role="group" aria-label="Vista de tareas">
+              <Segmented>
+                <SegmentedButton className={actionSize} active={!kanban} onClick={() => setFilter("vista", "")}>Lista</SegmentedButton>
+                <SegmentedButton className={actionSize} active={kanban} onClick={() => setFilter("vista", "tablero")}>Tablero</SegmentedButton>
+              </Segmented>
+            </div>
+          ) : null}
+          <TaskEditor people={people} contexts={contexts} projects={projects} fixed={fixed}
+            defaultProject={fixedProject ?? project} primary={!fixed && !fixedProject} onChanged={onChanged} loadOptions={loadOptions} />
+        </div>
       </div>
+      {viewToggle ? (
+        <dl aria-label="Resumen de las tareas filtradas" className="grid grid-cols-3 divide-x divide-lm-line rounded-lm-md border border-lm-line bg-lm-surface/50">
+          {[
+            { label: "Abiertas", count: visible.filter((task) => task.status !== "done").length },
+            { label: "Para hoy", count: groups.find(({ group }) => group === "today")?.rows.length ?? 0 },
+            { label: "Vencidas", count: groups.find(({ group }) => group === "overdue")?.rows.length ?? 0 },
+          ].map(({ label, count }) => (
+            <div key={label} className="min-w-0 px-3 py-2">
+              <dt className="text-xs text-lm-ink-2">{label}</dt>
+              <dd className="text-lg leading-tight font-semibold tabular-nums text-lm-ink">{count}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
       {message ? <p role={message.error ? "alert" : "status"} className={message.error ? "text-sm text-lm-danger" : "sr-only"}>{message.text}</p> : null}
       {kanban ? (
         <div ref={boardElement} className="grid min-w-0 gap-3 @min-[32rem]:grid-cols-2 @min-[60rem]:grid-cols-4" aria-label="Tablero de tareas">

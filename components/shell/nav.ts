@@ -75,6 +75,7 @@ export const MODULES: NavModule[] = [
       { href: "/leads/clientes", label: "Clientes", icon: Building2 },
       { href: "/leads/proyectos", label: "Proyectos", icon: FolderKanban },
       { href: "/leads/agenda", label: "Agenda", icon: CalendarDays },
+      { href: "/leads/agencia", label: "Agencia", icon: Gauge },
       { href: "/leads/conocimiento", label: "Memoria de ventas", icon: BookOpen },
     ],
   },

@@ -5,9 +5,16 @@ import { useState, useTransition } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Select } from "@/components/ui/field";
+import { Field, Select } from "@/components/ui/field";
 import { markAppointmentDone, updateAppointmentStatus } from "@/lib/leads/actions";
-import { APPOINTMENT_STATUSES, APPOINTMENT_STATUS_LABEL, type AppointmentStatus } from "@/lib/leads/appointments";
+import {
+  APPOINTMENT_STATUSES,
+  APPOINTMENT_STATUS_LABEL,
+  CALL_OUTCOMES,
+  CALL_OUTCOME_LABEL,
+  isCallOutcome,
+  type AppointmentStatus,
+} from "@/lib/leads/appointments";
 import type { AppointmentWithLead } from "@/lib/leads/queries";
 import { LEAD_STATUSES, STATUS_LABEL, type LeadStatus } from "@/lib/leads/status";
 import { cn } from "@/lib/utils";
@@ -25,27 +32,28 @@ export function AppointmentStatusSelect({
   className?: string;
 }) {
   const router = useRouter();
-  const [status, setStatus] = useState(appointment.status);
   const [pending, startTransition] = useTransition();
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [error, setError] = useState(false);
 
   function handleChange(next: AppointmentStatus) {
-    if (next === "REALIZADA" && appointment.lead_id) {
+    setError(false);
+    if (next === "REALIZADA") {
       setConfirmOpen(true);
       return;
     }
-    setStatus(next);
     startTransition(async () => {
-      await updateAppointmentStatus(appointment.id, next);
-      router.refresh();
+      if (await updateAppointmentStatus(appointment.id, next)) router.refresh();
+      else setError(true);
     });
   }
 
   return (
-    <>
+    <div className="grid gap-1">
       <Select
-        className={cn("h-8 w-40 text-xs", className)}
-        value={status}
+        aria-label={`Estado de ${appointment.title}`}
+        className={cn("h-9 w-34 text-xs", className)}
+        value={appointment.status}
         disabled={pending}
         onChange={(event) => handleChange(event.target.value as AppointmentStatus)}
       >
@@ -55,59 +63,59 @@ export function AppointmentStatusSelect({
           </option>
         ))}
       </Select>
+      {error ? <p role="alert" className="text-xs text-lm-danger">No se guardó el estado.</p> : null}
 
       {confirmOpen ? (
         <MarkDoneDialog
           appointment={appointment}
           onClose={() => setConfirmOpen(false)}
-          onDone={() => setStatus("REALIZADA")}
         />
       ) : null}
-    </>
+    </div>
   );
 }
 
 function MarkDoneDialog({
   appointment,
   onClose,
-  onDone,
 }: {
   appointment: AppointmentWithLead;
   onClose: () => void;
-  onDone: () => void;
 }) {
   const router = useRouter();
-  const [newLeadStatus, setNewLeadStatus] = useState(appointment.leads?.status ?? "NUEVO");
+  const [newLeadStatus, setNewLeadStatus] = useState<LeadStatus | "">("");
+  const [outcome, setOutcome] = useState(appointment.call_outcome ?? "");
+  const [error, setError] = useState(false);
   const [pending, startTransition] = useTransition();
 
   function confirm() {
     startTransition(async () => {
-      await markAppointmentDone(appointment.id, newLeadStatus);
-      onDone();
-      router.refresh();
-      onClose();
+      setError(false);
+      if (await markAppointmentDone(appointment.id, newLeadStatus || undefined, isCallOutcome(outcome) ? outcome : undefined)) {
+        router.refresh();
+        onClose();
+      } else setError(true);
     });
   }
 
   return (
-    <Dialog open onClose={onClose} title="Marcar reunión como realizada" description={appointment.leads?.name}>
+    <Dialog open onClose={onClose} title="Marcar llamada como realizada" description={appointment.title}>
       <div className="flex flex-col gap-4">
-        <div>
-          <label className="mb-1.5 block text-xs text-lm-ink-3" htmlFor="newLeadStatus">
-            Avanzar estado de {appointment.leads?.name} (opcional)
-          </label>
-          <Select
-            id="newLeadStatus"
-            value={newLeadStatus}
-            onChange={(event) => setNewLeadStatus(event.target.value as LeadStatus)}
-          >
-            {LEAD_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {STATUS_LABEL[s]}
-              </option>
-            ))}
+        <Field label="Resultado comercial (opcional)" htmlFor="completeCallOutcome">
+          <Select id="completeCallOutcome" value={outcome} onChange={(event) => setOutcome(event.target.value)}>
+            <option value="">Sin resultado registrado</option>
+            {CALL_OUTCOMES.map((value) => <option key={value} value={value}>{CALL_OUTCOME_LABEL[value]}</option>)}
           </Select>
-        </div>
+        </Field>
+        {appointment.leads ? (
+          <Field label="Cambiar etapa del lead (opcional)" htmlFor="completeCallLeadStatus">
+            <Select id="completeCallLeadStatus" value={newLeadStatus} onChange={(event) => setNewLeadStatus(event.target.value as LeadStatus | "")}>
+              <option value="">Mantener etapa actual</option>
+              {LEAD_STATUSES.map((status) => <option key={status} value={status}>{STATUS_LABEL[status]}</option>)}
+            </Select>
+          </Field>
+        ) : null}
+        {error ? <p role="alert" className="text-xs text-lm-danger">No se pudo guardar la llamada.</p> : null}
 
         <div className="flex justify-end gap-2 border-t border-lm-line pt-4">
           <Button type="button" variant="ghost" onClick={onClose}>

@@ -63,6 +63,7 @@ type DialogState = { mode: "create"; defaultDate?: string } | { mode: "edit"; it
  */
 export function PlannerView({
   platform,
+  focusedItem,
   ownerId,
   accountUsername,
   mode,
@@ -81,6 +82,7 @@ export function PlannerView({
   strip,
 }: {
   platform: BrandPlatform;
+  focusedItem?: PlannerItem | null;
   ownerId: string;
   accountUsername: string | null;
   mode: "mes" | "semana";
@@ -103,7 +105,7 @@ export function PlannerView({
   strip: ReactNode;
 }) {
   const router = useRouter();
-  const [dialog, setDialog] = useState<DialogState>(null);
+  const [dialog, setDialog] = useState<DialogState>(focusedItem ? { mode: "edit", item: focusedItem } : null);
   const [moveError, setMoveError] = useState<string | null>(null);
   const [trayHover, setTrayHover] = useState(false);
   const [, startTransition] = useTransition();
@@ -127,6 +129,16 @@ export function PlannerView({
     setTrayHover(false);
     const id = event.dataTransfer.getData("text/plain");
     if (id) move(id, null, null);
+  }
+
+  function closeDialog() {
+    setDialog(null);
+    if (focusedItem) {
+      const current = new URL(window.location.href);
+      if (!current.searchParams.has("pieza")) return;
+      current.searchParams.delete("pieza");
+      window.history.replaceState(null, "", current);
+    }
   }
 
   return (
@@ -228,9 +240,9 @@ export function PlannerView({
           accountUsername={accountUsername}
           choices={choices}
           linkablePosts={linkablePosts}
-          onClose={() => setDialog(null)}
+          onClose={closeDialog}
           onDone={() => {
-            setDialog(null);
+            closeDialog();
             router.refresh();
           }}
         />

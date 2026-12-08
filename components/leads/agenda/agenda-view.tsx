@@ -2,7 +2,7 @@
 
 import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 
 import { AppointmentDialog } from "@/components/leads/agenda/appointment-dialog";
 import { AppointmentsList } from "@/components/leads/agenda/appointments-list";
@@ -10,8 +10,9 @@ import { CalendarGrid, type CalendarMove } from "@/components/leads/agenda/calen
 import { IcsExportButton } from "@/components/leads/agenda/ics-export-button";
 import { appointmentMember, memberColor } from "@/components/leads/agenda/member-visual";
 import { Button } from "@/components/ui/button";
+import { PageHeading } from "@/components/ui/page-header";
 import { moveAppointment } from "@/lib/leads/actions";
-import type { AppointmentStatus } from "@/lib/leads/appointments";
+import type { AppointmentStatus, CallType } from "@/lib/leads/appointments";
 import { isoDateOf, timeOfDay } from "@/lib/leads/calendar";
 import type { AppointmentWithLead } from "@/lib/leads/queries";
 import type { TeamMember } from "@/lib/leads/team/queries";
@@ -60,9 +61,12 @@ export function AgendaView({
   today,
   appointments,
   leads,
+  clients,
   scope,
   members,
   currentUserId,
+  initialCreate = false,
+  dashboard,
 }: {
   view: "mes" | "semana" | "lista";
   days: string[];
@@ -70,12 +74,22 @@ export function AgendaView({
   today: string;
   appointments: AppointmentWithLead[];
   leads: { id: string; name: string }[];
+  clients: { id: string; name: string }[];
   scope: "mine" | "team";
   members: TeamMember[];
   currentUserId: string;
+  initialCreate?: boolean;
+  dashboard?: {
+    filters: ReactNode;
+    metrics: ReactNode;
+    controls: ReactNode;
+    emptyTitle: string;
+    emptyDescription: string;
+    defaultCallType?: CallType;
+  };
 }) {
   const router = useRouter();
-  const [dialog, setDialog] = useState<DialogState>(null);
+  const [dialog, setDialog] = useState<DialogState>(initialCreate ? { mode: "create" } : null);
   const [, startTransition] = useTransition();
   const teamMode = scope === "team";
 
@@ -88,6 +102,50 @@ export function AgendaView({
       await moveAppointment(id, newStartsAtIso);
       router.refresh();
     });
+  }
+
+  const createButton = (
+    <Button type="button" variant="primary" className="h-10" onClick={() => setDialog({ mode: "create" })}>
+      <Plus className="size-4" strokeWidth={1.6} aria-hidden />
+      {dashboard ? "Agendar llamada" : "Nuevo turno"}
+    </Button>
+  );
+  const list = (
+    <AppointmentsList
+      appointments={appointments}
+      members={members}
+      currentUserId={currentUserId}
+      teamMode={teamMode}
+      emptyTitle={dashboard?.emptyTitle}
+      emptyDescription={dashboard?.emptyDescription}
+      onEdit={(appointment) => setDialog({ mode: "edit", appointment })}
+    />
+  );
+  const appointmentDialog = dialog ? (
+    <AppointmentDialog
+      mode={dialog.mode}
+      appointment={dialog.mode === "edit" ? dialog.appointment : undefined}
+      leads={leads}
+      clients={clients}
+      defaultStartsAt={dialog.mode === "create" ? dialog.defaultStartsAt : undefined}
+      defaultCallType={dashboard?.defaultCallType}
+      onClose={() => setDialog(null)}
+    />
+  ) : null;
+
+  if (dashboard) {
+    return (
+      <div className="grid min-w-0 grid-cols-1 gap-6">
+        <PageHeading title="Llamadas" action={createButton} />
+        {dashboard.filters}
+        {dashboard.metrics}
+        <section aria-labelledby="agenda-de-llamadas" className="grid min-w-0 gap-3">
+          {dashboard.controls}
+          {list}
+        </section>
+        {appointmentDialog}
+      </div>
+    );
   }
 
   return (
@@ -103,24 +161,13 @@ export function AgendaView({
             ))}
           </div>
         ) : <span />}
-        <div className="flex flex-wrap gap-2">
-        {!teamMode ? <IcsExportButton /> : null}
-        <Button type="button" variant="primary" size="sm" onClick={() => setDialog({ mode: "create" })}>
-          <Plus className="size-3.5" strokeWidth={1.5} />
-          Nuevo turno
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {!teamMode ? <IcsExportButton /> : null}
+          {createButton}
         </div>
       </div>
 
-      {view === "lista" ? (
-        <AppointmentsList
-          appointments={appointments}
-          members={members}
-          currentUserId={currentUserId}
-          teamMode={teamMode}
-          onEdit={(appointment) => setDialog({ mode: "edit", appointment })}
-        />
-      ) : (
+      {view === "lista" ? list : (
         <CalendarGrid
           mode={view}
           days={days}
@@ -138,15 +185,7 @@ export function AgendaView({
         />
       )}
 
-      {dialog ? (
-        <AppointmentDialog
-          mode={dialog.mode}
-          appointment={dialog.mode === "edit" ? dialog.appointment : undefined}
-          leads={leads}
-          defaultStartsAt={dialog.mode === "create" ? dialog.defaultStartsAt : undefined}
-          onClose={() => setDialog(null)}
-        />
-      ) : null}
+      {appointmentDialog}
     </div>
   );
 }

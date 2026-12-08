@@ -7,25 +7,29 @@ export function billingToday(now = new Date()) {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Argentina/Buenos_Aires" }).format(now);
 }
 
-const amount = z.number("Ingresá un importe con hasta dos decimales.").int()
+export function formatBillingDate(date: string) {
+  return new Intl.DateTimeFormat("es-AR", { timeZone: "UTC" }).format(new Date(date + "T00:00:00Z"));
+}
+
+export const billingAmountSchema = z.number("Ingresá un importe con hasta dos decimales.").int()
   .min(1, "El importe debe ser mayor a cero.").max(100_000_000_000, "Un importe supera el máximo permitido.");
-const date = z.iso.date("Ingresá una fecha válida.");
+export const billingDateSchema = z.iso.date("Ingresá una fecha válida.");
 const item = z.object({
   detail: z.string().trim().min(1, "Completá el concepto de cada ítem.").max(180),
-  amount_minor: amount,
+  amount_minor: billingAmountSchema,
 });
-const payment = z.object({ paid_on: date, amount_minor: amount });
+export const billingPaymentSchema = z.object({ paid_on: billingDateSchema, amount_minor: billingAmountSchema });
 
 export const billingEntrySchema = z.object({
   client_id: z.uuid("Elegí un cliente."),
   project_id: z.uuid().nullable(),
   title: z.string().trim().min(1, "Completá el nombre del acuerdo.").max(160),
   currency: z.enum(currencies, "Elegí una moneda."),
-  agreed_on: date,
-  due_on: date.nullable(),
+  agreed_on: billingDateSchema,
+  due_on: billingDateSchema.nullable(),
   voided: z.boolean(),
   items: z.array(item).min(1, "Cargá al menos un ítem.").max(50),
-  payments: z.array(payment).max(50),
+  payments: z.array(billingPaymentSchema).max(50),
 }).superRefine((entry, context) => {
   if (entry.due_on && entry.due_on < entry.agreed_on) {
     context.addIssue({ code: "custom", message: "El vencimiento tiene que ser igual o posterior al acuerdo." });

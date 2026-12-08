@@ -5,7 +5,7 @@ import { Crumbs } from "@/components/ui/card";
 import { HeaderBar } from "@/components/ui/page-header";
 import { PeriodNav, ViewToggle, type CalendarView } from "@/components/shell/calendar-nav";
 import { getLinkablePosts } from "@/lib/brand/goals/queries";
-import { getImportAnalysisCounts, getPlannerItemsInRange, getItemChoices, getUnscheduledItems } from "@/lib/brand/planner/queries";
+import { getImportAnalysisCounts, getPlannerItem, getPlannerItemsInRange, getItemChoices, getUnscheduledItems } from "@/lib/brand/planner/queries";
 import { summarizeWeek } from "@/lib/brand/planner/week";
 import { getBrandPostClassifications } from "@/lib/brand/queries";
 import {
@@ -32,7 +32,7 @@ const PLATFORM = "INSTAGRAM" as const;
 const BASE_PATH = "/marca/planificador";
 const VIEWS: CalendarView[] = ["mes", "semana"];
 
-type SearchParams = { view?: string; date?: string };
+type SearchParams = { view?: string; date?: string; pieza?: string };
 
 /** /marca/planificador (Plans/03 §3.7): el pipeline de contenido sobre un calendario, con publicación. */
 export default async function PlanificadorPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -49,7 +49,8 @@ export default async function PlanificadorPage({ searchParams }: { searchParams:
   const user = await requireUser();
   const supabase = await createClient();
 
-  const [items, unscheduled, choices, classifications, account, linkablePosts, importCounts] = await Promise.all([
+  const focusedId = typeof params.pieza === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(params.pieza) ? params.pieza : null;
+  const [items, unscheduled, choices, classifications, account, linkablePosts, importCounts, focusedItem] = await Promise.all([
     getPlannerItemsInRange(PLATFORM, isoDateToUtcInstant(days[0]), isoDateToUtcInstant(addDaysIso(days[days.length - 1], 1))),
     getUnscheduledItems(PLATFORM),
     getItemChoices(PLATFORM),
@@ -57,6 +58,7 @@ export default async function PlanificadorPage({ searchParams }: { searchParams:
     supabase.from("brand_accounts").select("username").eq("platform", PLATFORM).limit(1).maybeSingle(),
     getLinkablePosts(PLATFORM),
     getImportAnalysisCounts(PLATFORM),
+    focusedId ? getPlannerItem(PLATFORM, focusedId) : null,
   ]);
 
   // La semana que se resume: la que se está mirando, o en la vista de mes la de hoy (si está en la grilla)
@@ -73,6 +75,8 @@ export default async function PlanificadorPage({ searchParams }: { searchParams:
       <HeaderBar breadcrumb={<Crumbs items={[{ label: "Marca personal" }, { label: "Planificador" }]} />} />
 
       <PlannerView
+        key={focusedItem?.id ?? "calendar"}
+        focusedItem={focusedItem}
         platform={PLATFORM}
         ownerId={user.id}
         accountUsername={account.data?.username ?? null}

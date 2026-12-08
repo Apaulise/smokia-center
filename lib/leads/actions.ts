@@ -8,7 +8,15 @@ import { z } from "zod";
 import { reconcileScrapeJob } from "@/lib/apify/reconcile";
 import { startApifyRun } from "@/lib/apify/client";
 import { decrypt } from "@/lib/crypto";
-import type { AppointmentStatus } from "@/lib/leads/appointments";
+import {
+  APPOINTMENT_STATUSES,
+  CALL_OUTCOMES,
+  CALL_TYPES,
+  parseAppointmentStartsAt,
+  type AppointmentStatus,
+  type CallOutcome,
+  type CallType,
+} from "@/lib/leads/appointments";
 import {
   applyLeadStatusChange,
   leadIdsWithAppointment,
@@ -21,6 +29,7 @@ import { computeDedupeKey } from "@/lib/leads/dedupe";
 import { buildIcsCalendar } from "@/lib/leads/ics";
 import { type CommandPaletteResults, listAppointmentsForIcs, searchCommandPalette } from "@/lib/leads/queries";
 import { LEAD_STATUSES, STATUS_LABEL, type LeadStatus } from "@/lib/leads/status";
+import { acquisitionSources } from "@/lib/leads/acquisition";
 import { mapCsvRow, parseCsv } from "@/lib/providers/csv";
 import { getProvider } from "@/lib/providers/registry";
 import type { LeadSource } from "@/lib/providers/types";
@@ -379,6 +388,7 @@ const manualLeadSchema = z.object({
   newListName: z.string().trim().max(80).optional().or(z.literal("")),
   status: z.string().refine((value): value is LeadStatus => (LEAD_STATUSES as string[]).includes(value), "Estado inválido."),
   notes: z.string().trim().max(2000).optional().or(z.literal("")),
+  source: z.string().refine((source) => acquisitionSources.some(({ value }) => value === source), "Origen inválido.").optional(),
 });
 
 /**
@@ -408,6 +418,7 @@ export async function createLeadManually(_prevState: CreateLeadState, formData: 
     newListName: formData.get("newListName") || undefined,
     status: formData.get("status"),
     notes: formData.get("notes") || undefined,
+    source: formData.get("source") || undefined,
   });
   if (!parsed.success) {
     return { ok: false, message: parsed.error.issues[0]?.message ?? "Datos inválidos." };
@@ -460,6 +471,7 @@ export async function createLeadManually(_prevState: CreateLeadState, formData: 
       lead_list_id: leadListId,
       status: parsed.data.status,
       notes,
+      acquisition_source: parsed.data.source ?? null,
       dedupe_key: dedupeKey,
       last_contacted_at: parsed.data.status === "NUEVO" ? null : new Date().toISOString(),
     })
@@ -494,6 +506,8 @@ export async function createLeadManually(_prevState: CreateLeadState, formData: 
   revalidatePath("/leads/lista");
   revalidatePath("/leads");
   revalidatePath("/leads/seguimiento");
+  revalidatePath("/leads/embudo");
+  revalidatePath("/leads/agencia");
   return { ok: true, leadId: inserted.id };
 }
 
@@ -834,6 +848,8 @@ const appointmentSchema = z.object({
 async function insertAppointmentAndAdvanceLead(params: {
   userId: string;
   leadId: string | null;
+  clientId?: string | null;
+  callType?: CallType | null;
   title: string;
   notes: string | null;
   meetingUrl: string | null;
@@ -844,6 +860,8 @@ async function insertAppointmentAndAdvanceLead(params: {
   const { error } = await supabase.from("appointments").insert({
     owner_id: params.userId,
     lead_id: params.leadId,
+    client_id: params.clientId ?? undefined,
+    call_type: params.callType ?? undefined,
     title: params.title,
     notes: params.notes,
     meeting_url: params.meetingUrl,
@@ -854,7 +872,7 @@ async function insertAppointmentAndAdvanceLead(params: {
 
   if (params.leadId) {
     const { data: lead } = await supabase.from("leads").select("status").eq("id", params.leadId).maybeSingle();
-    const advancesStatus = lead && lead.status !== "REUNION_AGENDADA";
+    const advancesStatus = lead && LEAD_STATUSES.indexOf(lead.status) < LEAD_STATUSES.indexOf("REUNION_AGENDADA");
     if (advancesStatus) {
       await supabase.from("leads").update({ status: "REUNION_AGENDADA" }).eq("id", params.leadId);
     }
@@ -868,6 +886,7 @@ async function insertAppointmentAndAdvanceLead(params: {
     });
     revalidatePath(`/leads/${params.leadId}`);
   }
+  if (params.clientId) revalidatePath(`/leads/clientes/${params.clientId}`);
 
   revalidatePath("/leads/lista");
   revalidatePath("/leads/agenda");
@@ -892,7 +911,7 @@ export async function createAppointmentForLead(
     return { ok: false, message: parsed.error.issues[0]?.message ?? "Datos inválidos." };
   }
 
-  const startsAt = new Date(parsed.data.startsAt);
+  const startsAt = parseAppointmentStartsAt(parsed.data.startsAt);
   if (Number.isNaN(startsAt.getTime())) return { ok: false, message: "Fecha inválida." };
   const endsAt = new Date(startsAt.getTime() + parsed.data.durationMinutes * 60_000);
 
@@ -910,7 +929,9 @@ export async function createAppointmentForLead(
 // ── Agenda (Plan §1.5) ───────────────────────────────────────────────────────
 
 const agendaAppointmentSchema = z.object({
-  leadId: z.string().trim().uuid().optional().or(z.literal("")),
+  leadId: z.uuid().optional(),
+  clientId: z.uuid().optional(),
+  callType: z.enum(CALL_TYPES).optional(),
   title: z.string().trim().min(2, "Ponele un título.").max(120, "Título muy largo."),
   startsAt: z.string().trim().min(1, "Elegí fecha y hora."),
   durationMinutes: z.coerce.number().int().min(15).max(480).default(30),
@@ -918,28 +939,43 @@ const agendaAppointmentSchema = z.object({
   meetingUrl: z.union([z.string().trim().url("URL inválida."), z.literal("")]).optional(),
 });
 
-/** "Nuevo turno" en /leads/agenda: igual que agendar desde la ficha, pero el lead es opcional. */
-export async function createAppointment(_prevState: ActionState, formData: FormData): Promise<ActionState> {
-  const user = await requireUser();
-  const parsed = agendaAppointmentSchema.safeParse({
+function readAgendaAppointmentForm(formData: FormData) {
+  return {
     leadId: formData.get("leadId") || undefined,
+    clientId: formData.get("clientId") || undefined,
+    callType: formData.get("callType") || undefined,
     title: formData.get("title"),
     startsAt: formData.get("startsAt"),
     durationMinutes: formData.get("durationMinutes") || undefined,
     notes: formData.get("notes") || undefined,
     meetingUrl: formData.get("meetingUrl") || undefined,
-  });
+  };
+}
+
+const singleAppointmentContext = {
+  message: "Vinculá un lead o un cliente.",
+  path: ["leadId"],
+};
+
+/** "Nuevo turno" en /leads/agenda: igual que agendar desde la ficha, pero el lead es opcional. */
+export async function createAppointment(_prevState: ActionState, formData: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  const parsed = agendaAppointmentSchema
+    .refine(({ leadId, clientId }) => !leadId || !clientId, singleAppointmentContext)
+    .safeParse(readAgendaAppointmentForm(formData));
   if (!parsed.success) {
     return { ok: false, message: parsed.error.issues[0]?.message ?? "Datos inválidos." };
   }
 
-  const startsAt = new Date(parsed.data.startsAt);
+  const startsAt = parseAppointmentStartsAt(parsed.data.startsAt);
   if (Number.isNaN(startsAt.getTime())) return { ok: false, message: "Fecha inválida." };
   const endsAt = new Date(startsAt.getTime() + parsed.data.durationMinutes * 60_000);
 
   return insertAppointmentAndAdvanceLead({
     userId: user.id,
     leadId: parsed.data.leadId || null,
+    clientId: parsed.data.clientId,
+    callType: parsed.data.callType,
     title: parsed.data.title,
     notes: parsed.data.notes || null,
     meetingUrl: parsed.data.meetingUrl || null,
@@ -948,37 +984,28 @@ export async function createAppointment(_prevState: ActionState, formData: FormD
   });
 }
 
-const appointmentUpdateSchema = z.object({
+const appointmentUpdateSchema = agendaAppointmentSchema.extend({
   id: z.string().uuid(),
-  leadId: z.string().trim().uuid().optional().or(z.literal("")),
-  title: z.string().trim().min(2, "Ponele un título.").max(120, "Título muy largo."),
-  startsAt: z.string().trim().min(1, "Elegí fecha y hora."),
-  durationMinutes: z.coerce.number().int().min(15).max(480).default(30),
-  notes: z.string().trim().max(2000).optional(),
-  meetingUrl: z.union([z.string().trim().url("URL inválida."), z.literal("")]).optional(),
-  status: z.enum(["AGENDADA", "CONFIRMADA", "REALIZADA", "NO_ASISTIO", "CANCELADA"]),
-  newLeadStatus: z.string().trim().optional(),
-});
+  status: z.enum(APPOINTMENT_STATUSES),
+  callOutcome: z.enum(CALL_OUTCOMES).optional(),
+  newLeadStatus: z.enum(LEAD_STATUSES).optional(),
+}).refine(({ leadId, clientId }) => !leadId || !clientId, singleAppointmentContext);
 
 /** Editar un turno existente (Plan §1.5). Si cambia a REALIZADA con lead asociado, puede avanzar su estado. */
 export async function updateAppointment(_prevState: ActionState, formData: FormData): Promise<ActionState> {
   const user = await requireUser();
   const parsed = appointmentUpdateSchema.safeParse({
+    ...readAgendaAppointmentForm(formData),
     id: formData.get("id"),
-    leadId: formData.get("leadId") || undefined,
-    title: formData.get("title"),
-    startsAt: formData.get("startsAt"),
-    durationMinutes: formData.get("durationMinutes") || undefined,
-    notes: formData.get("notes") || undefined,
-    meetingUrl: formData.get("meetingUrl") || undefined,
     status: formData.get("status"),
+    callOutcome: formData.get("callOutcome") || undefined,
     newLeadStatus: formData.get("newLeadStatus") || undefined,
   });
   if (!parsed.success) {
     return { ok: false, message: parsed.error.issues[0]?.message ?? "Datos inválidos." };
   }
 
-  const startsAt = new Date(parsed.data.startsAt);
+  const startsAt = parseAppointmentStartsAt(parsed.data.startsAt);
   if (Number.isNaN(startsAt.getTime())) return { ok: false, message: "Fecha inválida." };
   const endsAt = new Date(startsAt.getTime() + parsed.data.durationMinutes * 60_000);
   const leadId = parsed.data.leadId || null;
@@ -988,6 +1015,9 @@ export async function updateAppointment(_prevState: ActionState, formData: FormD
     .from("appointments")
     .update({
       lead_id: leadId,
+      client_id: parsed.data.clientId ?? null,
+      call_type: parsed.data.callType ?? null,
+      call_outcome: parsed.data.status === "REALIZADA" ? parsed.data.callOutcome ?? null : null,
       title: parsed.data.title,
       notes: parsed.data.notes || null,
       meeting_url: parsed.data.meetingUrl || null,
@@ -1000,10 +1030,10 @@ export async function updateAppointment(_prevState: ActionState, formData: FormD
     .single();
   if (error || !data) return { ok: false, message: "No se pudo guardar." };
 
-  if (leadId && parsed.data.newLeadStatus) {
+  if (leadId && parsed.data.status === "REALIZADA" && parsed.data.newLeadStatus) {
     const { data: lead } = await supabase.from("leads").select("status").eq("id", leadId).maybeSingle();
     if (lead && lead.status !== parsed.data.newLeadStatus) {
-      const newStatus = parsed.data.newLeadStatus as LeadStatus;
+      const newStatus = parsed.data.newLeadStatus;
       await supabase.from("leads").update({ status: newStatus }).eq("id", leadId);
       await supabase.from("lead_activities").insert({
         owner_id: user.id,
@@ -1015,6 +1045,7 @@ export async function updateAppointment(_prevState: ActionState, formData: FormD
     }
     revalidatePath(`/leads/${leadId}`);
   }
+  if (parsed.data.clientId) revalidatePath(`/leads/clientes/${parsed.data.clientId}`);
 
   revalidatePath("/leads/agenda");
   return { ok: true, message: "Turno actualizado." };
@@ -1023,23 +1054,31 @@ export async function updateAppointment(_prevState: ActionState, formData: FormD
 /** Cambio de estado rápido (chips de mes/semana, fila de la lista) — sin tocar el lead. */
 export async function updateAppointmentStatus(id: string, status: AppointmentStatus) {
   await requireUser();
+  const parsed = z.enum(APPOINTMENT_STATUSES).safeParse(status);
+  if (!parsed.success) return false;
   const supabase = await createClient();
-  await supabase.from("appointments").update({ status }).eq("id", id);
+  const { data, error } = await supabase.from("appointments")
+    .update({ status: parsed.data, call_outcome: parsed.data === "REALIZADA" ? undefined : null })
+    .eq("id", id).select("id").maybeSingle();
+  if (error || !data) return false;
   revalidatePath("/leads/agenda");
+  return true;
 }
 
 /**
  * Marcar "realizada" desde el control rápido: ofrece avanzar el estado del
  * lead en el mismo paso (Plan §1.5) sin abrir el formulario completo de edición.
  */
-export async function markAppointmentDone(id: string, newLeadStatus?: LeadStatus) {
+export async function markAppointmentDone(id: string, newLeadStatus?: LeadStatus, callOutcome?: CallOutcome) {
   const user = await requireUser();
   const supabase = await createClient();
 
-  const { data: appt } = await supabase.from("appointments").select("lead_id").eq("id", id).maybeSingle();
-  if (!appt) return;
-
-  await supabase.from("appointments").update({ status: "REALIZADA" }).eq("id", id);
+  const outcome = z.enum(CALL_OUTCOMES).optional().safeParse(callOutcome);
+  if (!outcome.success) return false;
+  const { data: appt, error } = await supabase.from("appointments")
+    .update({ status: "REALIZADA", call_outcome: outcome.data })
+    .eq("id", id).select("lead_id").maybeSingle();
+  if (error || !appt) return false;
 
   if (appt.lead_id && newLeadStatus) {
     const { data: lead } = await supabase.from("leads").select("status").eq("id", appt.lead_id).maybeSingle();
@@ -1057,6 +1096,7 @@ export async function markAppointmentDone(id: string, newLeadStatus?: LeadStatus
   }
 
   revalidatePath("/leads/agenda");
+  return true;
 }
 
 /** Arrastrar y soltar en la grilla de mes/semana: mueve el turno preservando su duración. */
@@ -1085,8 +1125,10 @@ export async function moveAppointment(id: string, startsAtIso: string) {
 export async function deleteAppointment(id: string) {
   await requireUser();
   const supabase = await createClient();
-  await supabase.from("appointments").delete().eq("id", id);
+  const { data, error } = await supabase.from("appointments").delete().eq("id", id).select("id").maybeSingle();
+  if (error || !data) return false;
   revalidatePath("/leads/agenda");
+  return true;
 }
 
 export type IcsExportState = { ok: true; ics: string; filename: string } | { ok: false; message: string };
