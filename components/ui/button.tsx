@@ -30,7 +30,7 @@ const SIZES: Record<Size, string> = {
 };
 
 const BASE = cn(
-  "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lm-sm border",
+  "lm-pressable inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lm-sm border",
   "font-medium whitespace-nowrap transition-colors duration-150 ease-out font-lm-sans",
   "focus-visible:lm-focus",
   "disabled:pointer-events-none disabled:opacity-45",

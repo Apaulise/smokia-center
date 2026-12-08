@@ -7,6 +7,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
 import { Kpi, KpiRow } from "@/components/ui/kpi-row";
 import { HeaderBar, PageHeading } from "@/components/ui/page-header";
+import { Spotlight } from "@/components/ui/spotlight";
 import { getPipeline, getPipelineLists, pipelineColumns, pipelinePageSize, type PipelineColumn } from "@/lib/agency/pipeline";
 import { acquisitionLabel, acquisitionSources } from "@/lib/leads/acquisition";
 import { STATUS_LABEL } from "@/lib/leads/status";
@@ -84,7 +85,8 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
         ) : null}
         <div className={stage ? "grid gap-3" : "grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"}>
           {columns.map(({ column, rows, total: columnCount }) => (
-            <section key={column} className="min-w-0 rounded-lm-lg border border-lm-line bg-lm-surface/70">
+            <section key={column} className="lm-spotlight min-w-0 rounded-lm-lg border border-lm-line bg-lm-surface/70">
+              <Spotlight />
               <div className="flex items-center justify-between gap-2 border-b border-lm-line px-4 py-3">
                 <h2 className="text-sm font-semibold text-lm-ink">{column}</h2>
                 <span className="rounded-full bg-lm-ink/6 px-2 py-0.5 text-xs tabular-nums text-lm-ink-2">{columnCount}</span>
@@ -95,7 +97,7 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
                     const origin = acquisitionLabel(lead.acquisition_source) ?? lead.lead_lists?.name;
                     return (
                       <li key={lead.id}>
-                        <Link href={`/leads/${lead.id}`} prefetch={false} className="group flex min-h-14 items-center gap-2 px-4 py-2.5 motion-safe:transition-colors hover:bg-lm-ink/5 focus-visible:lm-focus">
+                        <Link href={`/leads/${lead.id}`} prefetch={false} className="group lm-pressable flex min-h-14 items-center gap-2 px-4 py-2.5 hover:bg-lm-ink/5 focus-visible:lm-focus">
                           <span className="min-w-0 flex-1">
                             <span className="block text-sm font-medium wrap-anywhere text-lm-ink">{lead.name}</span>
                             <span className="mt-1 block text-xs wrap-anywhere text-lm-ink-2">{STATUS_LABEL[lead.status]}{origin ? ` · ${origin}` : ""}</span>

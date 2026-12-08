@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useId, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
+import { Spotlight } from "@/components/ui/spotlight";
 import { Segmented, SegmentedButton } from "@/components/ui/tabs";
 import { CrmEditor } from "@/components/leads/crm/editor";
 import { CrmPicker } from "@/components/leads/crm/picker";
@@ -229,8 +230,9 @@ function TaskRow({ task, people, contexts, projects, fixed, fixedProject, kanban
   return (
     <li ref={card} data-task-card={kanban ? task.id : undefined}
       className={kanban
-        ? `flex min-w-0 flex-col gap-3 rounded-lm-md border border-lm-line bg-lm-raised px-3 py-3 motion-safe:transition-opacity motion-safe:duration-150 ${dragging ? "opacity-45" : ""}`
+        ? `lm-spotlight flex min-w-0 flex-col gap-3 rounded-lm-md border border-lm-line bg-lm-raised px-3 py-3 focus-within:border-lm-signal/45 motion-safe:transition-opacity motion-safe:duration-150 ${dragging ? "opacity-45" : ""}`
         : "flex min-w-0 flex-col gap-2 border-b border-lm-line px-3 py-3 last:border-b-0 @lg:flex-row @lg:items-start @lg:justify-between"}>
+      {kanban ? <Spotlight /> : null}
       <div className="min-w-0 flex-1">
         <div className="flex items-start gap-2">
           {kanban ? (

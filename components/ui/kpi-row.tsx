@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Spotlight } from "@/components/ui/spotlight";
 
 import { cn } from "@/lib/utils";
 
@@ -46,7 +47,8 @@ export function Kpi({
   className?: string;
 }) {
   return (
-    <div className={cn("relative flex min-w-0 flex-col gap-2 px-3 py-4 sm:px-5", muted && "opacity-50", className)}>
+    <div className={cn("lm-spotlight flex min-w-0 flex-col gap-2 px-3 py-4 sm:px-5", muted && "opacity-50", className)}>
+      <Spotlight />
       {mark ? <span className="absolute top-0 left-5 h-0.5 w-6 rounded-b-full bg-lm-signal" aria-hidden="true" /> : null}
       <span className="font-lm-sans text-[11px] leading-[14px] font-semibold tracking-[0.1em] wrap-anywhere text-lm-ink-3 uppercase">
         {label}

@@ -9,6 +9,7 @@ import { ContentAttribution } from "@/components/leads/execution/content-attribu
 import { ButtonLink } from "@/components/ui/button";
 import { Kpi, KpiRow } from "@/components/ui/kpi-row";
 import { HeaderBar, PageHeading } from "@/components/ui/page-header";
+import { Spotlight } from "@/components/ui/spotlight";
 import { TabLink, Tabs } from "@/components/ui/tabs";
 import { editorialLimit, getAgencyContentMetrics, getEditorialBoard } from "@/lib/agency/content";
 import { KIND_LABEL, OBJECTIVE_LABEL, STATUS_LABEL } from "@/lib/brand/planner/schema";
@@ -94,7 +95,8 @@ async function EditorialBoard() {
               {items.length ? (
                 <ul className="mt-3 grid gap-2">
                   {items.map((item) => (
-                    <li key={item.id} className="rounded-lm-md border border-lm-line bg-lm-ink/3 p-2.5">
+                    <li key={item.id} className="lm-spotlight rounded-lm-md border border-lm-line bg-lm-ink/3 p-2.5 focus-within:border-lm-signal/45">
+                      <Spotlight />
                       <Link href={`${PLANNER}?pieza=${item.id}`} prefetch={false} className="text-sm font-medium wrap-anywhere text-lm-ink hover:text-lm-signal-text focus-visible:lm-focus">{item.title}</Link>
                       <p className="mt-1 text-xs text-lm-ink-2">{KIND_LABEL[item.kind]}{item.objective ? ` · ${OBJECTIVE_LABEL[item.objective]}` : ""}</p>
                       <EditorialStageControl id={item.id} status={item.status} title={item.title} />

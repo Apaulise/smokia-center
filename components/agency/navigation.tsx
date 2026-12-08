@@ -35,7 +35,7 @@ export function AgencyNavigation() {
                 href={href}
                 aria-current={active ? pathname === href ? "page" : "location" : undefined}
                 className={cn(
-                  "inline-flex min-h-10 items-center gap-1.5 rounded-lm-sm px-2.5 text-[13px] font-medium whitespace-nowrap motion-safe:transition-colors focus-visible:lm-focus sm:px-3",
+                  "lm-pressable inline-flex min-h-10 items-center gap-1.5 rounded-lm-sm px-2.5 text-[13px] font-medium whitespace-nowrap motion-safe:transition-colors focus-visible:lm-focus sm:px-3",
                   active ? "bg-lm-signal-soft text-lm-signal-text" : "text-lm-ink-2 hover:bg-lm-ink/6 hover:text-lm-ink",
                   loading && "bg-lm-ink/6 text-lm-ink",
                 )}

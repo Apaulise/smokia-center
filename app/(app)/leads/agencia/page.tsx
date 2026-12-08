@@ -5,7 +5,10 @@ import { Suspense } from "react";
 import { AgencyPanel, AgencyPanelLoading } from "@/components/agency/panel";
 import { ButtonLink } from "@/components/ui/button";
 import { Kpi, KpiRow } from "@/components/ui/kpi-row";
+import { MetricBars } from "@/components/ui/metric-bars";
+import { metricColors } from "@/components/ui/metric-colors";
 import { HeaderBar } from "@/components/ui/page-header";
+import { Spotlight } from "@/components/ui/spotlight";
 import { getAgencyContentMetrics } from "@/lib/agency/content";
 import { getAgencyDelivery } from "@/lib/agency/overview";
 import { summarizeFinanceMonth } from "@/lib/billing/finance";
@@ -28,8 +31,9 @@ export default function AgencyPage() {
     <>
       <HeaderBar breadcrumb="Gestor de Leads / Agencia" />
       <div className="mx-auto grid w-full max-w-[1500px] gap-5 px-4 py-7 sm:px-6 lg:px-8">
-        <header className="relative isolate flex flex-wrap items-end justify-between gap-5 overflow-hidden rounded-lm-2xl border border-lm-line bg-lm-surface px-4 py-5 sm:px-7 sm:py-7">
+        <header className="lm-spotlight flex flex-wrap items-end justify-between gap-5 overflow-hidden rounded-lm-2xl border border-lm-line bg-lm-surface px-4 py-5 sm:px-7 sm:py-7">
           <span className="pointer-events-none absolute inset-0 -z-10 bg-linear-to-br from-lm-signal-soft via-transparent to-transparent" aria-hidden />
+          <Spotlight />
           <div className="min-w-0">
             <p className="text-xs font-semibold tracking-[0.16em] text-lm-signal-text">ALTAB · AI CONSULTING</p>
             <h1 className="mt-2 text-3xl font-semibold tracking-tight text-lm-ink sm:text-4xl">Agencia</h1>
@@ -53,22 +57,18 @@ async function PipelineOverview() {
   const funnel = await getLeadsFunnel();
   const counts = new Map(funnel.map(({ status, lead_count }) => [status, lead_count]));
   const stages = STAGE_GROUPS.map((label) => ({ label, count: STAGE_GROUP[label].reduce((sum, status) => sum + (counts.get(status) ?? 0), 0) }));
-  const max = Math.max(1, ...stages.map((stage) => stage.count));
+  const total = stages.reduce((sum, stage) => sum + stage.count, 0);
   return (
     <AgencyPanel title="Embudo comercial" href="/leads/embudo" linkLabel="Abrir CRM">
-      <dl className="grid gap-3">
-        {stages.map(({ label, count }) => (
-          <div key={label} className="grid grid-cols-[minmax(6rem,0.7fr)_minmax(0,1fr)] items-center gap-2 text-xs">
-            <dt className="min-w-0 text-lm-ink-2">{label}</dt>
-            <dd className="flex min-w-0 items-center gap-2 text-right font-mono tabular-nums text-lm-ink">
-              <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-lm-ink/6" aria-hidden>
-                <span className="block h-full rounded-full bg-lm-signal" style={{ width: `${count / max * 100}%` }} />
-              </span>
-              <span className="min-w-6">{number.format(count)}</span>
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <MetricBars label="Leads por etapa" series={[{ label: "Leads", color: metricColors.gold }]} groups={stages.map(({ label, count }) => ({
+        label,
+        shortLabel: label === "En conversación" ? "Conversación" : label,
+        values: [count],
+        sample: { label, readings: [
+          { label: "Leads", value: number.format(count) },
+          { label: "Del total", value: total ? `${number.format(count * 100 / total)}%` : "—" },
+        ] },
+      }))} />
       <p className="mt-4 text-xs text-lm-ink-2">{number.format(counts.get("CERRADO_GANADO") ?? 0)} ganados · {number.format(counts.get("CERRADO_PERDIDO") ?? 0)} perdidos</p>
     </AgencyPanel>
   );
@@ -79,20 +79,18 @@ async function CallsOverview() {
   const range = callDashboardWindow(now);
   const [upcoming, rows] = await Promise.all([listUpcomingAppointments(4), listAppointmentsInRange(range.from, range.to)]);
   const metrics = callDashboardMetrics(rows, now);
-  const max = Math.max(1, ...metrics.weeks.map((week) => week.scheduled));
   return (
     <AgencyPanel title="Mis llamadas" href="/leads/agenda" linkLabel="Abrir agenda">
-      <ul className="mb-4 grid grid-cols-4 gap-2" aria-label="Llamadas por semana">
-        {metrics.weeks.map((week) => (
-          <li key={week.date} className="grid min-w-0 gap-1 text-center">
-            <span className="font-mono text-xs tabular-nums text-lm-ink">{week.scheduled}</span>
-            <span aria-hidden className="mx-auto flex h-8 w-6 items-end overflow-hidden rounded-t-lm-xs bg-lm-ink/5">
-              <span className="w-full rounded-t-lm-xs bg-lm-signal" style={{ height: `${week.scheduled / max * 100}%` }} />
-            </span>
-            <span className="text-[11px] text-lm-ink-2">{weekLabel.format(new Date(week.date))}</span>
-          </li>
-        ))}
-      </ul>
+      <div className="mb-4">
+        <MetricBars label="Mis llamadas por semana" series={[{ label: "En agenda", color: metricColors.gold }]} compact groups={metrics.weeks.map((week) => {
+          const label = weekLabel.format(new Date(week.date));
+          return { label, values: [week.scheduled], sample: { label: `Semana del ${label}`, readings: [
+            { label: "En agenda", value: number.format(week.scheduled) },
+            { label: "Realizadas", value: number.format(week.held) },
+            { label: "No asistieron", value: number.format(week.missed) },
+          ] } };
+        })} />
+      </div>
       {upcoming.length ? (
         <ul className="divide-y divide-lm-line border-t border-lm-line">
           {upcoming.map((call) => (
@@ -121,7 +119,8 @@ async function DeliveryOverview() {
               { label: "Proyectos abiertos", value: delivery.projects, href: "/leads/proyectos" },
               { label: "Tareas pendientes", value: delivery.tasks, href: "/leads/seguimiento/tareas", icon: ListChecks },
             ].map(({ href, label, value, icon: Icon }) => (
-              <Link key={href} href={href} className="grid min-w-0 gap-1 rounded-lm-md border border-lm-line px-3 py-2.5 text-lm-ink motion-safe:transition-colors hover:border-lm-signal/45 focus-visible:lm-focus">
+              <Link key={href} href={href} className="lm-spotlight lm-pressable grid min-w-0 gap-1 rounded-lm-md border border-lm-line px-3 py-2.5 text-lm-ink hover:border-lm-signal/45 focus-visible:lm-focus">
+                <Spotlight />
                 <span className="flex items-center gap-1.5 font-mono text-xl font-medium">{value}{Icon ? <Icon size={14} aria-hidden className="text-lm-signal-text" /> : null}</span>
                 <span className="text-xs text-lm-ink-2">{label}</span>
               </Link>

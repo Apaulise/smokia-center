@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ButtonHTMLAttributes, ComponentProps, ReactNode } from "react";
 
+import { LinkPending } from "@/components/ui/link-pending";
 import { cn } from "@/lib/utils";
 
 /**
@@ -10,7 +11,7 @@ import { cn } from "@/lib/utils";
  * contenido, con la activa como pastilla clara.
  */
 const SEGMENT =
-  "flex h-7 items-center rounded-[6px] px-3 font-lm-sans text-[13px] font-medium text-lm-ink-2 transition-colors duration-150 ease-out focus-visible:lm-focus";
+  "lm-pressable flex h-7 items-center rounded-[6px] px-3 font-lm-sans text-[13px] font-medium text-lm-ink-2 transition-colors duration-150 ease-out focus-visible:lm-focus";
 const SEGMENT_ACTIVE = "bg-lm-overlay text-lm-ink shadow-[0_2px_4px_rgb(0_0_0/0.12)]";
 
 export function Segmented({ children, className }: { children: ReactNode; className?: string }) {
@@ -20,9 +21,14 @@ export function Segmented({ children, className }: { children: ReactNode; classN
 export function SegmentedLink({
   active,
   className,
+  children,
   ...props
 }: ComponentProps<typeof Link> & { active?: boolean }) {
-  return <Link className={cn(SEGMENT, active ? SEGMENT_ACTIVE : "hover:text-lm-ink", className)} {...props} />;
+  return (
+    <Link className={cn("relative", SEGMENT, active ? SEGMENT_ACTIVE : "hover:text-lm-ink", className)} {...props}>
+      {children}<LinkPending />
+    </Link>
+  );
 }
 
 export function SegmentedButton({
@@ -34,7 +40,7 @@ export function SegmentedButton({
 }
 
 const TAB =
-  "flex h-8 shrink-0 items-center gap-2 rounded-full px-4 font-lm-sans text-[13px] font-medium whitespace-nowrap text-lm-ink-2 transition-colors duration-200 ease-out focus-visible:lm-focus";
+  "lm-pressable flex h-8 shrink-0 items-center gap-2 rounded-full px-4 font-lm-sans text-[13px] font-medium whitespace-nowrap text-lm-ink-2 transition-colors duration-200 ease-out focus-visible:lm-focus";
 
 export function Tabs({ children, className, "aria-label": ariaLabel }: { children: ReactNode; className?: string; "aria-label"?: string }) {
   return (
@@ -47,14 +53,17 @@ export function Tabs({ children, className, "aria-label": ariaLabel }: { childre
 export function TabLink({
   active,
   className,
+  children,
   ...props
 }: ComponentProps<typeof Link> & { active?: boolean }) {
   return (
     <Link
       aria-current={active ? "page" : undefined}
-      className={cn(TAB, active ? "lm-pill-active" : "hover:bg-lm-ink/6 hover:text-lm-ink", className)}
+      className={cn("relative", TAB, active ? "lm-pill-active" : "hover:bg-lm-ink/6 hover:text-lm-ink", className)}
       {...props}
-    />
+    >
+      {children}<LinkPending />
+    </Link>
   );
 }
 

@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { AgencyNavigation } from "@/components/agency/navigation";
 import { ProfileAvatar } from "@/components/shell/profile-avatar";
 import { Sidebar } from "@/components/shell/sidebar";
+import { SpotlightTracking } from "@/components/shell/spotlight-tracking";
 import { countKnowledgeNotes } from "@/lib/brand/knowledge/queries";
 import { countOpenContentItems } from "@/lib/brand/planner/queries";
 import { countBrandPosts } from "@/lib/brand/queries";
@@ -43,6 +44,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
 
   return (
     <div className="lm-app-shell flex min-h-dvh w-full min-w-0 flex-col lg:flex-row lg:gap-(--lm-shell-gap) lg:p-(--lm-shell-gap)">
+      <SpotlightTracking />
       <div className="lm-ambient" aria-hidden />
       <Sidebar
         profile={<Suspense fallback={<SidebarIdentity name={displayName({ alias: null, avatarUrl: null }, user.email)} avatarUrl={null} />}>

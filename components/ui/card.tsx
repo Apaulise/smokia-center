@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { CSSProperties, HTMLAttributes, ReactNode } from "react";
 
+import { Spotlight } from "@/components/ui/spotlight";
 import { cn } from "@/lib/utils";
 
 /**
@@ -8,8 +9,13 @@ import { cn } from "@/lib/utils";
  * 17). La cabecera lleva título 15px + subtítulo 12.5px y se separa del cuerpo
  * con una línea (handoff MARCA_PERSONAL.md, "Card").
  */
-export function Card({ className, ...props }: HTMLAttributes<HTMLElement>) {
-  return <section className={cn("lm-glass-soft rounded-lm-lg border", className)} {...props} />;
+export function Card({ className, children, spotlight = false, ...props }: HTMLAttributes<HTMLElement> & { spotlight?: boolean }) {
+  return (
+    <section className={cn("lm-glass-soft rounded-lm-lg border", spotlight && "lm-spotlight", className)} {...props}>
+      {spotlight ? <Spotlight /> : null}
+      {children}
+    </section>
+  );
 }
 
 export function CardHeader({

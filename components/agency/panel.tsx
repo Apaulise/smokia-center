@@ -2,6 +2,7 @@ import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { Spotlight } from "@/components/ui/spotlight";
 import { cn } from "@/lib/utils";
 
 export function AgencyPanel({ title, href, linkLabel, children, className }: {
@@ -12,7 +13,8 @@ export function AgencyPanel({ title, href, linkLabel, children, className }: {
   className?: string;
 }) {
   return (
-    <section className={cn("min-w-0 rounded-lm-xl border border-lm-line bg-lm-surface/70 p-4 sm:p-5", className)}>
+    <section className={cn("lm-spotlight min-w-0 rounded-lm-xl border border-lm-line bg-lm-surface/70 p-4 focus-within:border-lm-signal/40 sm:p-5", className)}>
+      <Spotlight />
       <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3">
         <h2 className="text-base font-semibold tracking-tight text-lm-ink">{title}</h2>
         {href ? (

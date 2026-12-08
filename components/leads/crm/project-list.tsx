@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Spotlight } from "@/components/ui/spotlight";
 import { ArrowUpRight } from "lucide-react";
 import { ProjectTaskProgress } from "@/components/leads/crm/project-progress";
 import { argentinaDay, taskDate, type PersonOption } from "@/lib/crm/model";
@@ -39,7 +40,8 @@ export function ProjectList({ projects, people, showClient = true, empty }: {
           && activeProjectStatuses.some((status) => status === project.status);
         return (
           <li key={project.id} className="min-w-0">
-            <article className="relative grid h-full min-w-0 grid-rows-[1fr_auto_auto] gap-4 rounded-lm-lg border border-lm-line bg-lm-surface/50 p-4 hover:border-lm-line-strong">
+            <article className="lm-spotlight grid h-full min-w-0 grid-rows-[1fr_auto_auto] gap-4 rounded-lm-lg border border-lm-line bg-lm-surface/50 p-4 motion-safe:transition-colors hover:border-lm-signal/45 focus-within:border-lm-signal/45">
+              <Spotlight />
               <header className="min-w-0 space-y-1.5">
                 <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
                   <h2 className="min-w-0 flex-1 text-base leading-snug font-semibold wrap-anywhere text-lm-ink">

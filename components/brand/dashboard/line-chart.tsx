@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+
+import { ChartTooltip, describeSample, useChartInspector } from "@/components/ui/chart-inspector";
 
 const HEIGHT = 160;
 const PADDING = { top: 2, right: 4, bottom: 2, left: 4 };
@@ -26,6 +28,7 @@ export interface LineChartPoint {
 }
 
 const compact = new Intl.NumberFormat("es-AR", { notation: "compact", maximumFractionDigits: 1 });
+const number = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
 
 function niceCeil(value: number) {
   if (value <= 4) return 4;
@@ -94,7 +97,8 @@ export function BrandLineChart({
   showPeak?: boolean;
   minPointsMessage?: string;
 }) {
-  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  const hintId = useId();
+  const { index: hoverIndex, props: inspector } = useChartInspector(points.length, false, PADDING.left);
   const [width, setWidth] = useState(DEFAULT_WIDTH);
   // useId trae ":" y eso rompe `url(#…)` en algunos navegadores.
   const patternPrefix = `hatch-${useId().replace(/:/g, "")}`;
@@ -108,12 +112,12 @@ export function BrandLineChart({
     return () => observer.disconnect();
   }, []);
 
-  const seriesPoints = series.map((s) => ({
+  const seriesPoints = useMemo(() => series.map((s) => ({
     ...s,
     coords: points
       .map((p, i) => [i, p[s.key]] as const)
       .filter((pair): pair is [number, number] => typeof pair[1] === "number"),
-  }));
+  })), [points, series]);
 
   const usableCount = Math.max(0, ...seriesPoints.map((s) => s.coords.length));
   if (points.length === 0 || usableCount < 2) {
@@ -128,7 +132,15 @@ export function BrandLineChart({
   const yAt = (v: number) => PADDING.top + INNER_HEIGHT - (v / yMax) * INNER_HEIGHT;
   const baseY = yAt(0);
 
-  const hovered = hoverIndex !== null ? points[hoverIndex] : null;
+  const summaryOf = (point: LineChartPoint) => ({
+    label: formatDayLong(point.day),
+    readings: series.map(({ key, label, color }) => ({
+      label,
+      color,
+      value: typeof point[key] === "number" ? number.format(point[key]) : "Sin dato",
+    })),
+  });
+  const hovered = hoverIndex !== null ? summaryOf(points[hoverIndex]) : null;
   const tooltipLeftPct = hoverIndex !== null ? (xAt(hoverIndex) / width) * 100 : 0;
 
   let peak: { value: number; day: string } | null = null;
@@ -138,30 +150,22 @@ export function BrandLineChart({
     }
   }
 
-  function handlePointerMove(event: PointerEvent<SVGSVGElement>) {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const svgX = ((event.clientX - rect.left) / rect.width) * width;
-    const positionRatio = points.length <= 1 ? 0 : (svgX - PADDING.left) / innerWidth;
-    const index = Math.round(positionRatio * (points.length - 1));
-    setHoverIndex(Math.min(Math.max(index, 0), points.length - 1));
-  }
-
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <div ref={wrapRef} className="relative min-w-0">
+      <p id={hintId} className="sr-only">Usá las flechas para recorrer las fechas. Inicio y Fin van al primer y último día.</p>
+      <div ref={wrapRef} {...inspector}
+        aria-label={series.map((s) => s.label).join(" y ")}
+        aria-describedby={hintId}
+        aria-valuetext={describeSample(hovered ?? summaryOf(points[points.length - 1]))}
+        className="relative min-w-0 touch-pan-y cursor-crosshair rounded-lm-sm focus-visible:lm-focus"
+      >
         <svg
           width={width}
           height={HEIGHT}
           viewBox={`0 0 ${width} ${HEIGHT}`}
           preserveAspectRatio="none"
-          className="block w-full touch-pan-y"
-          role="img"
-          aria-label={series.map((s) => s.label).join(" y ")}
-          onPointerMove={handlePointerMove}
-          onPointerDown={handlePointerMove}
-          onPointerLeave={(event) => {
-            if (event.pointerType === "mouse") setHoverIndex(null);
-          }}
+          className="block w-full"
+          aria-hidden
         >
           <defs>
             {series.map((s, i) =>
@@ -190,11 +194,14 @@ export function BrandLineChart({
               x2={xAt(hoverIndex)}
               y1={PADDING.top}
               y2={HEIGHT}
-              stroke="var(--color-lm-line-strong)"
+              stroke="var(--color-lm-signal-text)"
+              strokeOpacity={0.55}
+              strokeDasharray="3 3"
             />
           ) : null}
 
           {seriesPoints.map((s, seriesIndex) => {
+            if (!s.coords.length) return null;
             const xy = s.coords.map(([i, v]) => [xAt(i), yAt(v)] as [number, number]);
             return (
               <g key={s.key}>
@@ -241,23 +248,7 @@ export function BrandLineChart({
             : null}
         </svg>
 
-        {hovered ? (
-          <div
-            className="lm-shadow-pop pointer-events-none absolute inset-s-0 top-0 z-10 max-w-full rounded-lm-md bg-lm-raised px-3 py-2 text-xs pointer-fine:start-(--chart-tooltip-position) pointer-fine:-translate-x-1/2"
-            style={{ "--chart-tooltip-position": `${Math.min(Math.max(tooltipLeftPct, 12), 88)}%` } as React.CSSProperties}
-          >
-            <p className="mb-1 font-medium text-lm-ink">{formatDayLong(hovered.day)}</p>
-            {series.map((s) => {
-              const value = hovered[s.key];
-              return (
-                <p key={s.key} className="flex items-center justify-between gap-4 text-lm-ink-2">
-                  <span>{s.label}</span>
-                  <span className="font-mono text-lm-ink tabular-nums">{typeof value === "number" ? value : "—"}</span>
-                </p>
-              );
-            })}
-          </div>
-        ) : null}
+        {hovered ? <ChartTooltip sample={hovered} position={tooltipLeftPct} /> : null}
       </div>
 
       <div className="flex justify-between font-mono text-[10.5px] text-lm-smoke-3">

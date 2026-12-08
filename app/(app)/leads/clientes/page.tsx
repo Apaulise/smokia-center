@@ -9,6 +9,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Kpi, KpiRow } from "@/components/ui/kpi-row";
 import { HeaderBar, PageHeading } from "@/components/ui/page-header";
+import { Spotlight } from "@/components/ui/spotlight";
 import { clientStatuses, clientStatusLabels, matchesAssignee, type Contact } from "@/lib/crm/model";
 import { getTaskPeople, listClients } from "@/lib/crm/queries";
 
@@ -75,7 +76,8 @@ export default async function ClientsPage({ searchParams }: PageProps<"/leads/cl
                   const people = byClient.get(client.id) ?? [];
                   return (
                     <li key={client.id} className="min-w-0">
-                      <Link href={`/leads/clientes/${client.id}`} prefetch={false} className="grid h-full min-h-23 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-lm-lg border border-lm-line bg-lm-surface/70 px-3 py-3 motion-safe:transition-colors hover:border-lm-signal/40 hover:bg-lm-ink/5 focus-visible:lm-focus sm:px-4">
+                      <Link href={`/leads/clientes/${client.id}`} prefetch={false} className="lm-spotlight lm-pressable grid h-full min-h-23 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-lm-lg border border-lm-line bg-lm-surface/70 px-3 py-3 hover:border-lm-signal/40 focus-visible:lm-focus sm:px-4">
+                        <Spotlight />
                         <span className="grid size-9 place-items-center rounded-lm-md bg-lm-signal-soft text-lm-signal-text"><Building2 size={17} aria-hidden /></span>
                         <span className="min-w-0">
                           <span className="block font-semibold wrap-anywhere text-lm-ink">{client.name}</span>
