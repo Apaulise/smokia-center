@@ -5,6 +5,7 @@ import { z } from "zod";
 import { ProjectEditor } from "@/components/leads/crm/project-editor";
 import { ProjectDate, ProjectStatusBadge } from "@/components/leads/crm/project-list";
 import { ProjectSourceBrief } from "@/components/leads/crm/project-source-brief";
+import { ProjectStagePicker } from "@/components/leads/crm/project-stage-picker";
 import { actionSize } from "@/components/leads/crm/styles";
 import { TaskBoard } from "@/components/leads/crm/task-board";
 import { ButtonLink } from "@/components/ui/button";
@@ -58,6 +59,12 @@ export default async function ProjectPage({ params }: PageProps<"/leads/proyecto
             <div><dt className="text-xs text-lm-ink-2">Entrega</dt><dd className="mt-1"><ProjectDate value={project.due_on} /></dd></div>
           </dl>
         </section>
+        <section className="grid gap-3" aria-labelledby="project-stages">
+          <h2 id="project-stages" className="font-semibold text-lm-ink">Etapas</h2>
+          {project.stages.length ? (
+            <ProjectStagePicker projectId={id} editVersion={project.edit_version} currentStageId={project.current_stage_id} stages={project.stages} />
+          ) : <p className="text-sm text-lm-ink-2">Agregá etapas desde Editar proyecto.</p>}
+        </section>
         <section className="grid min-w-0 gap-3" aria-labelledby="project-tasks">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 id="project-tasks" className="font-semibold text-lm-ink">Tareas del proyecto</h2>
@@ -66,20 +73,6 @@ export default async function ProjectPage({ params }: PageProps<"/leads/proyecto
           {tasksReady ? (
             <TaskBoard tasks={tasks} {...assignment} contexts={contexts} projects={[fixedProject]} today={argentinaDay()} fixedProject={fixedProject} />
           ) : <p role="status" className="text-sm text-lm-ink-2">Las tareas requieren la migración de este entorno.</p>}
-        </section>
-        <section className="grid gap-3" aria-labelledby="project-stages">
-          <h2 id="project-stages" className="font-semibold text-lm-ink">Etapas</h2>
-          {project.stages.length ? (
-            <ol className="flex flex-wrap gap-2">
-              {project.stages.map((stage, index) => {
-                const current = stage.id === project.current_stage_id;
-                return <li key={stage.id} aria-current={current ? "step" : undefined}
-                  className={`min-w-0 rounded-lm-md border px-3 py-2 text-sm wrap-anywhere ${current ? "border-lm-signal bg-lm-signal-soft text-lm-signal-text" : "border-lm-line text-lm-ink-2"}`}>
-                  {index + 1}. {stage.name}{current ? " (actual)" : ""}
-                </li>;
-              })}
-            </ol>
-          ) : <p className="text-sm text-lm-ink-2">Agregá etapas desde Editar proyecto.</p>}
         </section>
         <Suspense fallback={null}><SourceBrief projectId={id} /></Suspense>
       </div>

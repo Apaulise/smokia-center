@@ -79,6 +79,46 @@ insert into public.appointments(owner_id, lead_id, title, created_at, starts_at,
 insert into public.crm_clients(owner_id, source_lead_id, name, created_at)
   values ('5331a701-0000-0000-0000-000000000001', '5331a701-0000-0000-0000-000000000031', 'Fixture Client', '2026-12-07 12:00Z');
 
+update public.channel_accounts set handle = '@fixture_brand'
+  where id = '5331a701-0000-0000-0000-000000000021';
+insert into public.brand_accounts(id, owner_id, platform, external_id, username) values
+  ('5331a701-0000-0000-0000-000000000061', '5331a701-0000-0000-0000-000000000001', 'INSTAGRAM', 'fixture-ig-brand', 'FIXTURE_BRAND'),
+  ('5331a701-0000-0000-0000-000000000062', '5331a701-0000-0000-0000-000000000001', 'YOUTUBE', 'fixture-youtube', 'fixture_brand'),
+  ('5331a701-0000-0000-0000-000000000063', '5331a701-0000-0000-0000-000000000003', 'INSTAGRAM', 'fixture-ig-private', 'fixture_brand');
+insert into public.brand_posts(id, owner_id, account_id, external_id, kind, published_at, face_visible, editorial_stage) values
+  ('5331a701-0000-0000-0000-000000000071', '5331a701-0000-0000-0000-000000000001', '5331a701-0000-0000-0000-000000000061', 'post-comment', 'REEL', '2026-12-01 03:00Z', true, 'BOFU'),
+  ('5331a701-0000-0000-0000-000000000072', '5331a701-0000-0000-0000-000000000001', '5331a701-0000-0000-0000-000000000061', 'post-workflow', 'REEL', '2026-12-02 03:00Z', null, null),
+  ('5331a701-0000-0000-0000-000000000073', '5331a701-0000-0000-0000-000000000001', '5331a701-0000-0000-0000-000000000062', 'post-comment', 'SHORT', '2026-12-03 03:00Z', true, 'MOFU'),
+  ('5331a701-0000-0000-0000-000000000074', '5331a701-0000-0000-0000-000000000003', '5331a701-0000-0000-0000-000000000063', 'post-comment', 'REEL', '2026-12-03 03:00Z', true, 'MOFU'),
+  ('5331a701-0000-0000-0000-000000000075', '5331a701-0000-0000-0000-000000000001', '5331a701-0000-0000-0000-000000000061', 'old-post', 'POST', '2026-12-01 02:59Z', null, 'TOFU'),
+  ('5331a701-0000-0000-0000-000000000076', '5331a701-0000-0000-0000-000000000001', '5331a701-0000-0000-0000-000000000061', 'future-post', 'POST', '2026-12-08 12:00Z', null, 'TOFU');
+insert into public.brand_post_metrics(owner_id, post_id, captured_on, views, likes, comments) values
+  ('5331a701-0000-0000-0000-000000000001', '5331a701-0000-0000-0000-000000000071', '2026-12-05', 12, 2, 1),
+  ('5331a701-0000-0000-0000-000000000001', '5331a701-0000-0000-0000-000000000071', '2026-12-07', 15, 0, null),
+  ('5331a701-0000-0000-0000-000000000001', '5331a701-0000-0000-0000-000000000071', '2026-12-09', 120, 5, 4);
+
+-- A second cohort accounts for every qualifying row after the detail table's 40-row cap.
+with new_posts as (
+  insert into public.brand_posts(owner_id, account_id, external_id, kind, published_at, editorial_stage)
+  select '5331a701-0000-0000-0000-000000000001', '5331a701-0000-0000-0000-000000000061', 'stage-fixture-' || g,
+    'REEL', '2026-12-09 12:00Z', 'MOFU' from generate_series(1, 45) g returning external_id
+), new_leads as (
+  insert into public.leads(owner_id, name, dedupe_key, status, created_at, updated_at)
+  select '5331a701-0000-0000-0000-000000000001', 'Stage fixture', external_id, 'CALIFICADO',
+    '2026-12-10 12:30Z', '2026-12-10 12:30Z' from new_posts returning id, dedupe_key
+), new_conversations as (
+  insert into public.conversations(owner_id, team_id, channel, channel_account_id, zernio_conversation_id,
+    participant_external_id, lead_id, last_message_at)
+  select '5331a701-0000-0000-0000-000000000001', '5331a701-0000-0000-0000-000000000011', 'INSTAGRAM',
+    '5331a701-0000-0000-0000-000000000021', dedupe_key, dedupe_key, id, '2026-12-10 12:30Z'
+    from new_leads returning participant_external_id
+)
+insert into public.instagram_content_touches(channel_account_id, provider_id, provider_automation_id, platform_comment_id,
+  platform_post_id, participant_external_id, occurred_at)
+select '5331a701-0000-0000-0000-000000000021', participant_external_id, 'fixture-auto',
+  participant_external_id, participant_external_id, participant_external_id, '2026-12-10 12:00Z'
+from new_conversations;
+
 set local role authenticated;
 set local "request.jwt.claim.sub" = '5331a701-0000-0000-0000-000000000001';
 do $$
@@ -97,6 +137,43 @@ begin
   if has_table_privilege('public.instagram_content_touches', 'SELECT')
     or has_function_privilege('public.record_content_workflow_run(uuid,uuid,text,text,timestamptz,text)', 'EXECUTE') then
     raise exception 'Raw tracking or writes exposed to authenticated users';
+  end if;
+end $$;
+
+do $$
+declare
+  report jsonb := public.instagram_content_funnel_report('2026-12-01Z', '2026-12-08Z');
+  face_report jsonb := public.instagram_content_funnel_report('2026-12-01Z', '2026-12-08Z', p_face => 'yes');
+  unknown_face_report jsonb := public.instagram_content_funnel_report('2026-12-01Z', '2026-12-08Z', p_face => 'unknown');
+  stage_report jsonb := public.instagram_content_funnel_report('2026-12-01Z', '2026-12-08Z', p_stage => 'TOFU');
+  capped_report jsonb := public.instagram_content_funnel_report('2026-12-10Z', '2026-12-11Z', p_stage => 'MOFU');
+begin
+  if report #>> '{by_stage,BOFU,opportunities}' <> '1' or report #>> '{by_stage,BOFU,won}' <> '1'
+    or report #>> '{by_stage,TOFU,dms}' <> '1' or report #>> '{by_stage,unattributed,dms}' <> '1'
+    or report #>> '{by_stage,unattributed,opportunities}' <> '0' then
+    raise exception 'Stage classification or opportunity deduplication incorrect: %', report;
+  end if;
+  if face_report #>> '{totals,dms}' <> '1' or face_report #>> '{by_stage,BOFU,opportunities}' <> '1'
+    or unknown_face_report #>> '{rows,0,platform_post_id}' <> 'post-workflow'
+    or stage_report #>> '{totals,dms}' <> '1' then
+    raise exception 'Stage or face filters incorrect: %, %, %', face_report, unknown_face_report, stage_report;
+  end if;
+  if capped_report #>> '{total_rows}' <> '45' or jsonb_array_length(capped_report->'rows') <> 40
+    or capped_report #>> '{by_stage,MOFU,opportunities}' <> '45' then
+    raise exception 'Opportunity counts were affected by the display limit: %', capped_report;
+  end if;
+  if (select count(*) from public.agency_instagram_content_snapshots('2026-12-01 03:00Z', '2026-12-08 12:00Z', '2026-12-08')) <> 2
+    or not exists (
+      select 1 from public.agency_instagram_content_snapshots('2026-12-01 03:00Z', '2026-12-08 12:00Z', '2026-12-08')
+      where post_id = '5331a701-0000-0000-0000-000000000071' and views = 15 and likes = 0
+        and comments is null and captured_on = '2026-12-07' and stage_source = 'manual'
+    )
+    or not exists (
+      select 1 from public.agency_instagram_content_snapshots('2026-12-01 03:00Z', '2026-12-08 12:00Z', '2026-12-08')
+      where post_id = '5331a701-0000-0000-0000-000000000072' and views is null
+        and face_visible is null and captured_on is null and editorial_stage = 'TOFU' and stage_source = 'automation'
+    ) then
+    raise exception 'Snapshot cohort, metric availability or CTA fallback incorrect';
   end if;
 end $$;
 

@@ -1,7 +1,10 @@
 import { cache } from "react";
 
+import { analyzeContent, contentWindow, type ContentFilters } from "@/lib/brand/content-analytics";
+import { asContentAnalytics } from "@/lib/brand/content-analytics-db";
 import { EDITABLE_STATUSES } from "@/lib/brand/planner/schema";
 import { getBrandAccountSummary, getBrandContentLibrary, getBrandMetricsTimeline } from "@/lib/brand/queries";
+import { missingCrm, readCrmPages } from "@/lib/crm/db";
 import { addDaysIso, todayIso } from "@/lib/leads/calendar";
 import { createClient } from "@/lib/supabase/server";
 
@@ -12,25 +15,41 @@ function sumPresent(values: (number | null)[]) {
   return present.length ? present.reduce((sum, value) => sum + value, 0) : null;
 }
 
-export const getAgencyContentMetrics = cache(async (days: 7 | 30 | 90) => {
-  const [account, timeline, posts] = await Promise.all([
-    getBrandAccountSummary("INSTAGRAM", days),
-    getBrandMetricsTimeline("INSTAGRAM", days),
-    getBrandContentLibrary("INSTAGRAM", { dateFrom: addDaysIso(todayIso(), 1 - days), sort: "views" }),
+export async function getAgencyContentReport(window: ReturnType<typeof contentWindow>, filters: ContentFilters) {
+  const db = asContentAnalytics(await createClient());
+  const [account, timeline, snapshots] = await Promise.all([
+    getBrandAccountSummary("INSTAGRAM", window.days),
+    getBrandMetricsTimeline("INSTAGRAM", window.days),
+    readCrmPages((start, end) => db.rpc("agency_instagram_content_snapshots", {
+      p_from: window.from,
+      p_to: window.to,
+      p_as_of: window.snapshotDay,
+    }).order("post_id").range(start, end)),
   ]);
   return {
     account,
     timeline,
-    totalViews: sumPresent(posts.map((post) => post.views)),
+    content: snapshots.error ? null : analyzeContent(snapshots.data, filters),
+    missing: missingCrm(snapshots.error),
     dailyReachSum: sumPresent(timeline.map((point) => point.reach)),
     dailyInteractionsSum: sumPresent(timeline.map((point) => point.total_interactions)),
     followersChange: account?.followers_count != null && account?.followers_at_oldest != null
       ? account.followers_count - account.followers_at_oldest
       : null,
-    posts: posts.length,
-    ranking: posts.filter((post) => post.views != null).slice(0, 5),
-    capped: posts.length === 500,
   };
+}
+
+// Preserve the Agency overview contract while the analytics migration rolls out.
+export const getAgencyContentMetrics = cache(async (days: 7 | 30 | 90) => {
+  const metrics = await getAgencyContentReport(contentWindow(days), {
+    kind: null, face: null, stage: null, rank: "views",
+  });
+  if (metrics.content) {
+    const { count, metrics: { views } } = metrics.content;
+    return { ...metrics, posts: count, totalViews: views.observed ? views.total : null };
+  }
+  const posts = await getBrandContentLibrary("INSTAGRAM", { dateFrom: addDaysIso(todayIso(), 1 - days), sort: "views" });
+  return { ...metrics, posts: posts.length, totalViews: sumPresent(posts.map((post) => post.views)) };
 });
 
 export async function getEditorialBoard() {

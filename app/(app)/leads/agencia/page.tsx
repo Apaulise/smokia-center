@@ -3,12 +3,14 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { AgencyPanel, AgencyPanelLoading } from "@/components/agency/panel";
+import { AgencyToday } from "@/components/agency/today";
 import { ButtonLink } from "@/components/ui/button";
 import { Kpi, KpiRow } from "@/components/ui/kpi-row";
 import { MetricBars } from "@/components/ui/metric-bars";
 import { metricColors } from "@/components/ui/metric-colors";
 import { HeaderBar } from "@/components/ui/page-header";
 import { Spotlight } from "@/components/ui/spotlight";
+import { AgencySubmenu } from "@/components/agency/navigation";
 import { getAgencyContentMetrics } from "@/lib/agency/content";
 import { getAgencyDelivery } from "@/lib/agency/overview";
 import { summarizeFinanceMonth } from "@/lib/billing/finance";
@@ -20,34 +22,39 @@ import { BUSINESS_TIME_ZONE } from "@/lib/leads/calendar";
 import { getLeadsFunnel, listAppointmentsInRange, listUpcomingAppointments } from "@/lib/leads/queries";
 import { STAGE_GROUP, STAGE_GROUPS } from "@/lib/leads/status";
 
-export const metadata = { title: "Agencia" };
+export const metadata = { title: "Hoy · Agencia" };
 
 const number = new Intl.NumberFormat("es-AR");
 const date = new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeStyle: "short", timeZone: BUSINESS_TIME_ZONE });
+const dateNoTime = new Intl.DateTimeFormat("es-AR", { dateStyle: "full", timeZone: BUSINESS_TIME_ZONE });
 const weekLabel = new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "short", timeZone: "UTC" });
 
-export default function AgencyPage() {
+export default async function AgencyPage({ searchParams }: { searchParams: Promise<{ vista?: string }> }) {
+  const metrics = (await searchParams).vista === "metricas";
+  const pendingHref = "/leads/agencia";
+  const metricsHref = "/leads/agencia?vista=metricas";
   return (
     <>
-      <HeaderBar breadcrumb="Gestor de Leads / Agencia" />
+      <AgencySubmenu section="Hoy" activeHref={metrics ? metricsHref : pendingHref}
+        links={[{ label: "Pendientes", href: pendingHref }, { label: "Métricas", href: metricsHref }]} />
+      <HeaderBar breadcrumb="Agencia" />
       <div className="mx-auto grid w-full max-w-[1500px] gap-5 px-4 py-7 sm:px-6 lg:px-8">
-        <header className="lm-spotlight flex flex-wrap items-end justify-between gap-5 overflow-hidden rounded-lm-2xl border border-lm-line bg-lm-surface px-4 py-5 sm:px-7 sm:py-7">
-          <span className="pointer-events-none absolute inset-0 -z-10 bg-linear-to-br from-lm-signal-soft via-transparent to-transparent" aria-hidden />
-          <Spotlight />
+        <header className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-xs font-semibold tracking-[0.16em] text-lm-signal-text">ALTAB · AI CONSULTING</p>
-            <h1 className="mt-2 text-3xl font-semibold tracking-tight text-lm-ink sm:text-4xl">Agencia</h1>
-            <p className="mt-2 max-w-lg text-sm leading-relaxed text-lm-ink-2">Tu operación comercial y las entregas del equipo en una sola vista.</p>
+            <h1 className="text-3xl font-semibold tracking-tight text-lm-ink sm:text-4xl">Hoy</h1>
+            <p className="mt-1 text-sm text-lm-ink-2">{dateNoTime.format(new Date())}</p>
           </div>
-          <ButtonLink href="/leads/embudo" variant="primary" className="min-h-11">Ver oportunidades <ArrowRight size={16} aria-hidden /></ButtonLink>
+          <ButtonLink href="/leads/chats?f=por_responder" variant="primary" className="min-h-11">Ver DMs <ArrowRight size={16} aria-hidden /></ButtonLink>
         </header>
-        <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-          <Suspense fallback={<AgencyPanelLoading label="embudo comercial" />}><PipelineOverview /></Suspense>
-          <Suspense fallback={<AgencyPanelLoading label="llamadas" />}><CallsOverview /></Suspense>
-          <Suspense fallback={<AgencyPanelLoading label="proyectos" />}><DeliveryOverview /></Suspense>
-          <Suspense fallback={<AgencyPanelLoading label="finanzas" />}><FinanceOverview /></Suspense>
-          <Suspense fallback={<AgencyPanelLoading label="contenido" />}><ContentOverview /></Suspense>
-        </div>
+        {metrics ? (
+          <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+            <Suspense fallback={<AgencyPanelLoading label="embudo comercial" />}><PipelineOverview /></Suspense>
+            <Suspense fallback={<AgencyPanelLoading label="llamadas" />}><CallsOverview /></Suspense>
+            <Suspense fallback={<AgencyPanelLoading label="proyectos" />}><DeliveryOverview /></Suspense>
+            <Suspense fallback={<AgencyPanelLoading label="finanzas" />}><FinanceOverview /></Suspense>
+            <Suspense fallback={<AgencyPanelLoading label="contenido" />}><ContentOverview /></Suspense>
+          </div>
+        ) : <AgencyToday />}
       </div>
     </>
   );
@@ -59,7 +66,7 @@ async function PipelineOverview() {
   const stages = STAGE_GROUPS.map((label) => ({ label, count: STAGE_GROUP[label].reduce((sum, status) => sum + (counts.get(status) ?? 0), 0) }));
   const total = stages.reduce((sum, stage) => sum + stage.count, 0);
   return (
-    <AgencyPanel title="Embudo comercial" href="/leads/embudo" linkLabel="Abrir CRM">
+    <AgencyPanel title="Embudo comercial" href="/leads/embudo" linkLabel="Abrir CRM" spotlight={false}>
       <MetricBars label="Leads por etapa" series={[{ label: "Leads", color: metricColors.gold }]} groups={stages.map(({ label, count }) => ({
         label,
         shortLabel: label === "En conversación" ? "Conversación" : label,
@@ -80,7 +87,7 @@ async function CallsOverview() {
   const [upcoming, rows] = await Promise.all([listUpcomingAppointments(4), listAppointmentsInRange(range.from, range.to)]);
   const metrics = callDashboardMetrics(rows, now);
   return (
-    <AgencyPanel title="Mis llamadas" href="/leads/agenda" linkLabel="Abrir agenda">
+    <AgencyPanel title="Mis llamadas" href="/leads/agenda" linkLabel="Abrir agenda" spotlight={false}>
       <div className="mb-4">
         <MetricBars label="Mis llamadas por semana" series={[{ label: "En agenda", color: metricColors.gold }]} compact groups={metrics.weeks.map((week) => {
           const label = weekLabel.format(new Date(week.date));

@@ -21,6 +21,7 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react
 import { BrandLockup } from "@/components/shell/brand-lockup";
 import { CommandPalette } from "@/components/shell/command-palette";
 import { MODULES, type NavModule } from "@/components/shell/nav";
+import { agencySections } from "@/components/agency/sections";
 import { usePendingPath } from "@/components/shell/navigation-state";
 import { ThemeToggle } from "@/components/shell/theme-toggle";
 import { useCommandShortcuts } from "@/components/shell/use-command-shortcuts";
@@ -47,6 +48,10 @@ const ICONS = {
 const COLLAPSE_STORAGE_KEY = "smokia:sidebar-collapsed";
 /** `storage` sólo avisa a las otras pestañas; este evento avisa a la propia. */
 const COLLAPSE_EVENT = "smokia:sidebar-collapsed-change";
+const agencyModule: NavModule = {
+  href: "/leads/agencia", label: "Agencia", icon: "leads", available: true,
+  children: agencySections.map(({ href, label, icon, route }) => ({ href, label, icon, match: route })),
+};
 
 function readCollapsed() {
   try {
@@ -87,7 +92,8 @@ export function Sidebar({
   // El snapshot de servidor (false) es el que se usa al hidratar, así server y
   // cliente coinciden; después React relee localStorage y re-renderiza.
   // Cada gestor es un espacio separado: el sidebar sólo muestra el módulo en el que se está.
-  const activeModule = MODULES.find((module) => module.available && isModuleActive(currentPathname, module));
+  const agency = agencySections.some(({ route }) => route.test(currentPathname));
+  const activeModule = agency ? agencyModule : MODULES.find((module) => module.available && isModuleActive(currentPathname, module));
   const ActiveIcon = activeModule ? ICONS[activeModule.icon] : LayoutGrid;
   const collapsed = useSyncExternalStore(subscribeCollapsed, readCollapsed, () => false);
   // G D, G C, N T…: los atajos de toda la app (commands.ts). Con ⌘K abierto manda la paleta.
@@ -173,13 +179,13 @@ export function Sidebar({
 
         <nav className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-1" aria-label="Navegación">
           <Link
-            href="/"
+            href="/gestores"
             onClick={() => setOpen(false)}
-            title={collapsed ? "Todos los gestores" : undefined}
+            title={collapsed ? "Más herramientas" : undefined}
             className={cn(RAIL_ROW, "text-lm-ink-2", collapsed && RAIL_ROW_COLLAPSED)}
           >
             <ArrowLeft className="size-4 shrink-0" strokeWidth={1.5} />
-            <span className={cn("truncate", collapsed && "lg:hidden")}>Todos los gestores</span>
+            <span className={cn("truncate", collapsed && "lg:hidden")}>Más herramientas</span>
           </Link>
 
           {activeModule ? (
@@ -280,7 +286,8 @@ const RAIL_BUTTON =
 /** Alto de cada ítem (h-9 = 36px) + separación (gap-1 = 4px): lo que baja la pastilla por ítem. */
 const CHILD_PITCH_PX = 40;
 
-function isChildActive(pathname: string, child: { href: string; exact?: boolean }) {
+function isChildActive(pathname: string, child: { href: string; exact?: boolean; match?: RegExp }) {
+  if (child.match) return child.match.test(pathname);
   return child.exact ? pathname === child.href : pathname === child.href || pathname.startsWith(`${child.href}/`);
 }
 

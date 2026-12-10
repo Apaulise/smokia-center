@@ -39,6 +39,7 @@ export interface NavChild {
   icon: LucideIcon;
   /** Sólo marca activo con match exacto. Para el índice de un módulo. */
   exact?: boolean;
+  match?: RegExp;
   /** Pantalla todavía no construida: se ve en el menú, deshabilitada, sin link ni entrada en ⌘K (CLAUDE.md §2). */
   soon?: boolean;
 }

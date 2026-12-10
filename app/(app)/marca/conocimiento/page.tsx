@@ -1,9 +1,9 @@
-import { Search } from "lucide-react";
 import Link from "next/link";
 
 import { KnowledgeList } from "@/components/brand/knowledge/knowledge-list";
 import { Crumbs } from "@/components/ui/card";
 import { HeaderBar } from "@/components/ui/page-header";
+import { LiveFilterBar } from "@/components/ui/live-filter-bar";
 import { getKnowledgeCounts, searchKnowledge } from "@/lib/brand/knowledge/queries";
 import { COLLECTION_LABEL, isKnowledgeCollection, KNOWLEDGE_COLLECTIONS } from "@/lib/brand/knowledge/schema";
 import { cn } from "@/lib/utils";
@@ -50,19 +50,9 @@ export default async function ConocimientoPage({ searchParams }: { searchParams:
           </>
         }
         search={
-          <form method="get" action="/marca/conocimiento" role="search">
-            <input type="hidden" name="c" value={collection} />
-            <label className="flex h-8 w-[260px] items-center gap-2 rounded-lm-sm border border-lm-line-strong px-2.5 text-lm-ink-3 focus-within:border-lm-signal focus-within:shadow-[0_0_0_3px_var(--color-lm-signal-soft)]">
-              <Search className="size-[13px] shrink-0" />
-              <input
-                name="q"
-                defaultValue={text ?? ""}
-                placeholder={`Buscar en ${COLLECTION_LABEL[collection]}`}
-                aria-label={`Buscar en ${COLLECTION_LABEL[collection]}`}
-                className="min-w-0 flex-1 bg-transparent font-lm-sans text-[12.5px] text-lm-ink outline-none placeholder:text-lm-ink-3"
-              />
-            </label>
-          </form>
+          <LiveFilterBar key={collection} action="/marca/conocimiento" fixed={{ c: collection }} fields={[
+            { name: "q", label: `Buscar en ${COLLECTION_LABEL[collection]}`, kind: "search", value: text ?? "", maxLength: 200 },
+          ]} />
         }
         tabs={
           <nav aria-label="Colecciones" className="flex gap-5 overflow-x-auto border-b border-lm-line text-[13px]">

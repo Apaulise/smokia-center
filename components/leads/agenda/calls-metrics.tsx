@@ -7,7 +7,7 @@ import { Spotlight } from "@/components/ui/spotlight";
 import { CALL_OUTCOME_LABEL, CALL_TYPE_LABEL } from "@/lib/leads/appointments";
 import type { CallDashboardMetrics, CallTypeFilter } from "@/lib/leads/appointments/dashboard";
 
-const panel = "lm-spotlight lm-glass-soft min-w-0 rounded-lm-lg border border-lm-line p-4 sm:p-5";
+const panel = "lm-glass-soft min-w-0 rounded-lm-lg border border-lm-line p-4 sm:p-5";
 const heading = "text-sm font-semibold text-lm-ink";
 const weeklySeries = [
   { label: "En agenda", color: metricColors.gold },
@@ -43,7 +43,7 @@ export function CallsMetrics({
       {truncated ? <p className="text-xs text-lm-ink-2">Se alcanzó el límite de registros. Los totales pueden ser parciales.</p> : null}
       <dl className="grid min-w-0 grid-cols-2 gap-3 xl:grid-cols-4">
         {stats.map(({ label, value, hint, icon: Icon, tone }) => (
-          <div key={label} className={panel}>
+          <div key={label} className={`lm-spotlight ${panel}`}>
             <Spotlight />
             <dt className="flex min-w-0 items-start gap-2 text-xs font-medium text-lm-ink-2 sm:items-center">
               <Icon aria-hidden className={`size-4 shrink-0 ${tone}`} strokeWidth={1.6} />
@@ -57,7 +57,6 @@ export function CallsMetrics({
 
       <div className="grid min-w-0 gap-3 lg:grid-cols-3">
         <div className={panel}>
-          <Spotlight />
           <h2 className={heading}>Llamadas por semana</h2>
           <p className="mt-1 text-xs text-lm-ink-3">Por fecha de reunión, desde el lunes.</p>
           <div className="mt-4">
@@ -70,7 +69,6 @@ export function CallsMetrics({
         </div>
 
         <div className={panel}>
-          <Spotlight />
           <h2 className={heading}>Asistencia por tipo</h2>
           <p className="mt-1 text-xs text-lm-ink-3">Últimas 4 semanas.</p>
           {attendance.length && attendance.some(({ held, missed }) => held + missed > 0) ? (
@@ -88,7 +86,6 @@ export function CallsMetrics({
         </div>
 
         <div className={panel}>
-          <Spotlight />
           <h2 className={heading}>Resultado comercial</h2>
           <p className="mt-1 text-xs text-lm-ink-3">Llamadas realizadas en las últimas 4 semanas.</p>
           {totalOutcomes ? (

@@ -51,3 +51,32 @@ export async function saveCrmProject(id: string | null, _previous: CrmResult | n
   if (!id) redirect(`/leads/proyectos/${data}`);
   return { ok: true, message: "Proyecto guardado." };
 }
+
+const stageChange = z.object({ projectId: uuid, stageId: uuid, editVersion: uuid });
+
+export async function setCrmProjectStage(input: unknown): Promise<CrmResult> {
+  await requireUser();
+  const parsed = stageChange.safeParse(input);
+  if (!parsed.success) return { ok: false, message: "Elegí una etapa del proyecto." };
+  const { projectId, stageId, editVersion } = parsed.data;
+  const db = await createClient();
+  const { data: stage, error: readError } = await db.from("crm_project_stages")
+    .select("id").eq("id", stageId).eq("project_id", projectId).maybeSingle();
+  if (readError) return { ok: false, message: "No se pudo consultar la etapa. Probá de nuevo." };
+  if (!stage) {
+    revalidatePath(`/leads/proyectos/${projectId}`);
+    return { ok: false, message: "La etapa ya no está disponible en este proyecto." };
+  }
+
+  const { data: project, error } = await db.from("crm_projects").update({ current_stage_id: stage.id })
+    .eq("id", projectId).eq("edit_version", editVersion).select("client_id").maybeSingle();
+  if (error?.code === "23503" || (!error && !project)) {
+    revalidatePath(`/leads/proyectos/${projectId}`);
+    return { ok: false, message: "El proyecto cambió. Revisá sus etapas y probá de nuevo." };
+  }
+  if (error || !project) return { ok: false, message: "No se pudo actualizar la etapa. Probá de nuevo." };
+  revalidatePath(`/leads/proyectos/${projectId}`);
+  revalidatePath(`/leads/clientes/${project.client_id}`);
+  revalidatePath("/leads/proyectos");
+  return { ok: true, message: "Etapa actualizada." };
+}

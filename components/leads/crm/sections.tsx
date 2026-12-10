@@ -1,18 +1,8 @@
 import Link from "next/link";
 import { TaskBoard } from "@/components/leads/crm/task-board";
-import { TabLink, Tabs } from "@/components/ui/tabs";
 import { argentinaDay, crmDashboardSummary, type TaskContext } from "@/lib/crm/model";
 import { getAvailableTaskContexts, getTaskPeople, listClients, listTasks } from "@/lib/crm/queries";
 import { listProjectOptions } from "@/lib/crm/projects/queries";
-
-export function FollowUpTabs({ active }: { active: "prospectos" | "tareas" }) {
-  return (
-    <Tabs aria-label="Vistas de seguimiento">
-      <TabLink href="/leads/seguimiento" active={active === "prospectos"}>Prospectos</TabLink>
-      <TabLink href="/leads/seguimiento/tareas" active={active === "tareas"}>Tareas</TabLink>
-    </Tabs>
-  );
-}
 
 export function CrmUnavailable() {
   return (

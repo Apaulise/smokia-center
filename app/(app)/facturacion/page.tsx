@@ -2,11 +2,9 @@ import { BillingEditor } from "@/components/billing/billing-editor";
 import { ExpenseEditor } from "@/components/billing/expense-editor";
 import { FinanceReports } from "@/components/billing/finance-reports";
 import { BillingRegister, ExpenseRegister } from "@/components/billing/finance-registers";
-import { actionSize, controlSize } from "@/components/leads/crm/styles";
-import { Button } from "@/components/ui/button";
-import { Field, Input, Select } from "@/components/ui/field";
+import { LiveFilterBar, type LiveFilterField } from "@/components/ui/live-filter-bar";
 import { HeaderBar, PageHeading } from "@/components/ui/page-header";
-import { TabLink, Tabs } from "@/components/ui/tabs";
+import { AgencySubmenu } from "@/components/agency/navigation";
 import { expenseCategories, expenseCategoryKeys, filterFinanceAgreements, financeAgreementFilters } from "@/lib/billing/finance";
 import { billingToday, currencies, type BillingCurrency } from "@/lib/billing/model";
 import { listBillingClients, listBillingEntries, listBillingExpenses } from "@/lib/billing/queries";
@@ -35,49 +33,21 @@ function FinanceFilters({ view, month, currency, currentMonth, agreementFilter, 
   expenseCategory: ExpenseCategory | "";
   expenseStatus: "all" | "active" | "voided";
 }) {
-  return (
-    <form key={[view, currency, month, agreementFilter, expenseCategory, expenseStatus].join(":")}
-      method="get" action="/facturacion" aria-label="Filtros de Finanzas" className="flex flex-wrap items-end gap-3">
-      <input type="hidden" name="vista" value={view} />
-      {view === "cobros" && <input type="hidden" name="mes" value={month} />}
-      <Field label="Moneda" htmlFor="finanzas-moneda" className="min-w-24">
-        <Select id="finanzas-moneda" name="moneda" defaultValue={currency} className={controlSize}>
-          {currencies.map((value) => <option key={value} value={value}>{value}</option>)}
-        </Select>
-      </Field>
-      {view !== "cobros" && (
-        <Field label="Mes" htmlFor="finanzas-mes">
-          <Input id="finanzas-mes" name="mes" type="month" defaultValue={month} min="0001-01" max={currentMonth}
-            pattern="[0-9]{4}-(0[1-9]|1[0-2])" required className={controlSize} />
-        </Field>
-      )}
-      {view === "cobros" && (
-        <Field label="Estado" htmlFor="finanzas-estado" className="min-w-32">
-          <Select id="finanzas-estado" name="estado" defaultValue={agreementFilter} className={controlSize}>
-            {Object.entries(financeAgreementFilters).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-          </Select>
-        </Field>
-      )}
-      {view === "gastos" && (
-        <>
-          <Field label="Categoría" htmlFor="finanzas-categoria" className="min-w-36 max-w-full">
-            <Select id="finanzas-categoria" name="categoria" defaultValue={expenseCategory} className={controlSize}>
-              <option value="">Todas</option>
-              {expenseCategoryKeys.map((key) => <option key={key} value={key}>{expenseCategories[key]}</option>)}
-            </Select>
-          </Field>
-          <Field label="Estado" htmlFor="finanzas-gasto-estado">
-            <Select id="finanzas-gasto-estado" name="estado" defaultValue={expenseStatus} className={controlSize}>
-              <option value="active">Vigentes</option>
-              <option value="voided">Anulados</option>
-              <option value="all">Todos</option>
-            </Select>
-          </Field>
-        </>
-      )}
-      <Button type="submit" className={actionSize}>Aplicar</Button>
-    </form>
+  const fields: LiveFilterField[] = [
+    { name: "moneda", label: "Moneda", value: currency, resetValue: currency, options: currencies.map((value) => ({ value, label: value })) },
+  ];
+  if (view !== "cobros") fields.push({ name: "mes", label: "Mes", kind: "month", value: month, resetValue: currentMonth });
+  if (view === "cobros") fields.push({
+    name: "estado", label: "Estado", value: agreementFilter, resetValue: "all",
+    options: Object.entries(financeAgreementFilters).map(([value, label]) => ({ value, label })),
+  });
+  if (view === "gastos") fields.push(
+    { name: "categoria", label: "Categoría", value: expenseCategory, options: [{ value: "", label: "Todas" }, ...expenseCategoryKeys.map((value) => ({ value, label: expenseCategories[value] }))] },
+    { name: "estado", label: "Estado", value: expenseStatus, resetValue: "active", options: [
+      { value: "active", label: "Vigentes" }, { value: "voided", label: "Anulados" }, { value: "all", label: "Todos" },
+    ] },
   );
+  return <LiveFilterBar key={view} action="/facturacion" fixed={{ vista: view, ...(view === "cobros" ? { mes: month } : {}) }} fields={fields} />;
 }
 
 export default async function FacturacionPage({ searchParams }: { searchParams: Promise<Search> }) {
@@ -105,6 +75,8 @@ export default async function FacturacionPage({ searchParams }: { searchParams: 
 
   return (
     <>
+      <AgencySubmenu section="Finanzas" activeHref={financeHref(view, currency, month)}
+        links={Object.entries(financeViews).map(([key, label]) => ({ label, href: financeHref(key as View, currency, month) }))} />
       <HeaderBar breadcrumb="Finanzas" />
       <div className="mx-auto grid w-full max-w-7xl gap-6 px-4 py-7 sm:px-6 lg:px-8">
         <PageHeading title="Finanzas" description="Seguí los cobros recibidos, los gastos pagados y el saldo de los acuerdos con clientes."
@@ -120,13 +92,6 @@ export default async function FacturacionPage({ searchParams }: { searchParams: 
           }
         />
         <div className="grid min-w-0 gap-4 border-b border-lm-line pb-4">
-          <Tabs aria-label="Vistas de Finanzas">
-            {Object.entries(financeViews).map(([key, label]) => (
-              <TabLink key={key} href={financeHref(key as View, currency, month)} active={view === key} className="h-11 px-3 sm:h-8 sm:px-4">
-                {label}
-              </TabLink>
-            ))}
-          </Tabs>
           <FinanceFilters view={view} currency={currency} month={month} currentMonth={currentMonth}
             agreementFilter={agreementFilter} expenseCategory={expenseCategory} expenseStatus={expenseStatus} />
         </div>

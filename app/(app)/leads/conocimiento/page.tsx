@@ -1,5 +1,5 @@
-import { Button, ButtonLink } from "@/components/ui/button";
-import { Field, Input } from "@/components/ui/field";
+import { ButtonLink } from "@/components/ui/button";
+import { LiveFilterBar } from "@/components/ui/live-filter-bar";
 import { HeaderBar, PageHeading } from "@/components/ui/page-header";
 import { Tabs, TabLink } from "@/components/ui/tabs";
 import { KnowledgeList } from "@/components/leads/knowledge/knowledge-list";
@@ -45,22 +45,9 @@ export default async function ConocimientoPage({ searchParams }: { searchParams:
           ))}
         </Tabs>
 
-        <form method="get" action="/leads/conocimiento" className="flex flex-wrap items-end gap-3">
-          <input type="hidden" name="c" value={collection} />
-          <div className="w-full max-w-sm">
-            <Field label={`Buscar en ${COLLECTION_LABEL[collection]}`} htmlFor="q">
-              <Input id="q" name="q" defaultValue={text ?? ""} placeholder="Título o texto de la nota" />
-            </Field>
-          </div>
-          <Button type="submit" variant="secondary">
-            Buscar
-          </Button>
-          {text ? (
-            <ButtonLink href={`/leads/conocimiento?c=${collection}`} variant="ghost">
-              Limpiar
-            </ButtonLink>
-          ) : null}
-        </form>
+        <LiveFilterBar key={collection} action="/leads/conocimiento" fixed={{ c: collection }} className="max-w-lg" fields={[
+          { name: "q", label: `Buscar en ${COLLECTION_LABEL[collection]}`, kind: "search", value: text ?? "", placeholder: "Título o texto de la nota", maxLength: 200 },
+        ]} />
 
         <KnowledgeList key={`${collection}:${text ?? ""}`} collection={collection} notes={notes} searching={Boolean(text)} />
       </div>

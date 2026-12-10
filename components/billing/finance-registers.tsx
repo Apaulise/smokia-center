@@ -68,7 +68,7 @@ export function BillingRegister({ entries, currenciesEntries, clients, projects,
             {entries.map((entry) => {
               const { agreed, collected, outstanding, status } = getBillingAmounts(entry, today);
               return (
-                <Tr key={entry.id}>
+                <Tr key={entry.id} id={`cobro-${entry.id}`} className="scroll-mt-20 target:bg-lm-signal-soft">
                   <Td className="min-w-24 wrap-anywhere">
                     <span className="font-medium">{entry.title}</span>
                     <TdSub>

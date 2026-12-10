@@ -62,8 +62,13 @@ function AttributionEvidence({ row }: { row: ContentAttributionRow }) {
   );
 }
 
-export async function ContentAttribution({ days, post, compact = false }: { days: number; post?: string; compact?: boolean }) {
-  const { report, missing } = await getContentAttribution(days, post);
+export async function ContentAttribution({ days, post, compact = false, data }: {
+  days: number;
+  post?: string;
+  compact?: boolean;
+  data?: Awaited<ReturnType<typeof getContentAttribution>>;
+}) {
+  const { report, missing } = data ?? await getContentAttribution(days, post);
   const fullReport = `/leads/objetivo?period=${days}d${post ? `&post=${encodeURIComponent(post)}` : ""}#atribucion-instagram`;
   return (
     <div id={compact ? undefined : "atribucion-instagram"} className="min-w-0 scroll-mt-4">
@@ -82,7 +87,7 @@ export async function ContentAttribution({ days, post, compact = false }: { days
           {!report ? (
             <p className="text-sm text-lm-ink-2">{missing ? "Falta aplicar la migración de atribución." : "No se pudo cargar la atribución."}</p>
           ) : report.totals.dms === 0 ? (
-            <p className="text-sm text-lm-ink-2">{post ? "Todavía no hay chats atribuidos a esta pieza en el período." : "Todavía no hay chats de Instagram registrados en el período."}</p>
+            <p className="text-sm text-lm-ink-2">{post ? "Todavía no hay chats atribuidos a esta pieza en el período." : data ? "No hay chats de Instagram para la selección actual." : "Todavía no hay chats de Instagram registrados en el período."}</p>
           ) : (
             <>
               <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4 xl:grid-cols-7">

@@ -2,6 +2,8 @@ import "server-only";
 
 import { z } from "zod";
 
+import { editorialStages, type ContentFilters } from "@/lib/brand/content-analytics";
+import { asContentAnalytics } from "@/lib/brand/content-analytics-db";
 import { asChats } from "@/lib/chats/db";
 import { missingCrm } from "@/lib/crm/db";
 import { addDaysIso, isoDateToUtcInstant, todayIso } from "@/lib/leads/calendar";
@@ -40,6 +42,33 @@ const funnel = z.object({
   totals: counts.extend({ unknown: z.number() }),
   total_rows: z.number(),
 });
+
+const commercialBreakdown = z.object({
+  dms: z.number(),
+  leads: z.number(),
+  opportunities: z.number(),
+  booked: z.number(),
+  won: z.number(),
+});
+
+export const commercialStages = [...editorialStages, "unknown", "unattributed"] as const;
+const agencyFunnel = funnel.extend({ by_stage: z.record(z.enum(commercialStages), commercialBreakdown) });
+
+export async function getAgencyContentAttribution(
+  from: string,
+  to: string,
+  { kind, face, stage }: ContentFilters,
+) {
+  const result = await asContentAnalytics(await createClient()).rpc("instagram_content_funnel_report", {
+    p_from: from,
+    p_to: to,
+    ...(kind ? { p_kind: kind } : {}),
+    ...(face ? { p_face: face } : {}),
+    ...(stage ? { p_stage: stage } : {}),
+  });
+  const parsed = agencyFunnel.safeParse(result.data);
+  return { report: parsed.success ? parsed.data : null, missing: missingCrm(result.error) };
+}
 
 export type ContentAttributionRow = z.infer<typeof row>;
 

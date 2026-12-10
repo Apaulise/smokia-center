@@ -2,9 +2,9 @@ import { ArrowLeft } from "lucide-react";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { OutreachCard } from "@/components/leads/outreach/outreach-card";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button";
 import { EmptyLine } from "@/components/ui/feedback";
-import { Field, Input, Select } from "@/components/ui/field";
+import { LiveFilterBar } from "@/components/ui/live-filter-bar";
 import { HeaderBar, PageHeading } from "@/components/ui/page-header";
 import { listOutreach } from "@/lib/leads/outreach/queue";
 import { getLeadList } from "@/lib/leads/queries";
@@ -44,18 +44,10 @@ export default async function ListOutreachPage({ params, searchParams }: {
         {!ready ? <EmptyLine>Prospección requiere la migración de este entorno.</EmptyLine> : (
           <>
             <search aria-label="Filtros de la cola de prospección">
-              <form action={path} className="flex flex-wrap items-end gap-3">
-                <Field label="Lead" htmlFor="outreach-search" className="min-w-40">
-                  <Input id="outreach-search" name="q" type="search" defaultValue={name} maxLength={120} className="min-h-11" />
-                </Field>
-                <Field label="Estado" htmlFor="outreach-state">
-                  <Select id="outreach-state" name="estado" defaultValue={state} className="min-h-11">
-                    {stateOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                  </Select>
-                </Field>
-                <Button type="submit" className="min-h-11">Filtrar</Button>
-                {(name || state !== "all") && <ButtonLink href={path} variant="ghost" className="min-h-11">Limpiar</ButtonLink>}
-              </form>
+              <LiveFilterBar action={path} fields={[
+                { name: "q", label: "Buscar lead", kind: "search", value: name, maxLength: 120 },
+                { name: "estado", label: "Estado", value: state, resetValue: "all", options: stateOptions.map(([value, label]) => ({ value, label })) },
+              ]} />
             </search>
             {rows.length ? <ul className="grid gap-3">
               {rows.map((row) => <OutreachCard key={`${row.lead_id}/${row.revision ?? 0}`} row={row} listId={id} />)}

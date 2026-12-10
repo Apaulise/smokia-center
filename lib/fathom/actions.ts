@@ -84,14 +84,74 @@ export async function loadFathomMeetings(context: unknown, input: unknown) {
   }
 }
 
-const importFields = z.object({ cursor: cursorSchema, id: recordingId, stage: meetingStage });
+const uuid = z.uuid();
+const importFields = z.object({
+  cursor: cursorSchema, id: recordingId, stage: meetingStage, appointmentId: uuid.nullish(),
+});
+
+type FathomDb = Awaited<ReturnType<typeof createClient>>;
+type NoteContext = { lead_id: string | null; client_id: string | null };
+
+function revalidateNote({ lead_id, client_id }: NoteContext) {
+  if (lead_id) revalidatePath(`/leads/${lead_id}`);
+  if (client_id) revalidatePath(`/leads/clientes/${client_id}`);
+}
+
+async function saveNoteAppointment(db: FathomDb, noteId: string, appointmentId: string | null, expected: string | null) {
+  const update = db.from("crm_meeting_notes").update({ appointment_id: appointmentId }).eq("id", noteId);
+  const { data, error } = await (expected ? update.eq("appointment_id", expected) : update.is("appointment_id", null))
+    .select("lead_id,client_id").maybeSingle();
+  if (error?.code === "23514" || error?.code === "23503") {
+    throw new FathomError("Elegí una llamada de esta ficha.");
+  }
+  if (error) throw new FathomError("No se pudo guardar el vínculo con la llamada.");
+  if (data) return revalidateNote(data);
+  const { data: current } = await db.from("crm_meeting_notes").select("lead_id,client_id,appointment_id")
+    .eq("id", noteId).maybeSingle();
+  if (current?.appointment_id !== appointmentId) {
+    throw new FathomError("La minuta cambió o ya no está disponible. Actualizá la ficha.");
+  }
+  revalidateNote(current);
+}
+
+export async function linkMeetingNoteToCall(input: unknown) {
+  try {
+    await requireUser();
+    const parsed = z.object({ noteId: uuid, appointmentId: uuid.nullable(), expected: uuid.nullable() }).safeParse(input);
+    if (!parsed.success) throw new FathomError("Revisá la llamada seleccionada.");
+    const { noteId, appointmentId, expected } = parsed.data;
+    await saveNoteAppointment(await createClient(), noteId, appointmentId, expected);
+    return { ok: true as const, message: appointmentId ? "Llamada vinculada." : "Llamada desvinculada." };
+  } catch (error) {
+    return { ok: false as const, message: fathomMessage(error) };
+  }
+}
 
 export async function importFathomMeeting(input: unknown, selection: unknown) {
   try {
     const fields = importFields.safeParse(selection);
     if (!fields.success) throw new FathomError("Elegí una reunión y su tipo de llamada.");
     const { key, db, context } = await meetingSession(input);
-    const { id, cursor, stage } = fields.data;
+    const { id, cursor, stage, appointmentId } = fields.data;
+    const contextColumn = context.kind === "lead" ? "lead_id" : "client_id";
+    async function reuseNote() {
+      const { data, error } = await db.from("crm_meeting_notes").select("id,appointment_id")
+        .eq(contextColumn, context.id).eq("recording_id", id).maybeSingle();
+      if (error) {
+        if (missingCrm(error)) throw new FathomError("Falta aplicar la migración de minutas del CRM.");
+        throw new FathomError("No se pudo consultar la minuta en esta ficha.");
+      }
+      if (!data) return null;
+      if (appointmentId && data.appointment_id !== appointmentId) {
+        if (data.appointment_id) throw new FathomError("Esta minuta ya está vinculada a otra llamada. Podés cambiar el vínculo desde la ficha.");
+        await saveNoteAppointment(db, data.id, appointmentId, null);
+        return { ok: true as const, message: "Minuta vinculada a la llamada." };
+      }
+      return { ok: true as const, message: "Esta minuta ya estaba en la ficha." };
+    }
+
+    const existing = await reuseNote();
+    if (existing) return existing;
     const page = await listFathomMeetings(key, cursor, true);
     const meeting = page.items.find((option) => option.recording_id === id);
     if (!meeting) throw new FathomError("La lista de reuniones cambió. Volvé a abrir el selector.");
@@ -103,6 +163,7 @@ export async function importFathomMeeting(input: unknown, selection: unknown) {
     const { data, error } = await db.from("crm_meeting_notes").insert({
       lead_id: context.kind === "lead" ? context.id : null,
       client_id: context.kind === "client" ? context.id : null,
+      appointment_id: appointmentId ?? null,
       recording_id: id,
       stage,
       title,
@@ -111,12 +172,15 @@ export async function importFathomMeeting(input: unknown, selection: unknown) {
       summary,
       action_items: meeting.action_items ?? [],
     }).select("lead_id,client_id").single();
-    if (error?.code === "23505") return { ok: true as const, message: "Esta minuta ya estaba en la ficha." };
+    if (error?.code === "23505") {
+      const reused = await reuseNote();
+      if (reused) return reused;
+    }
+    if (error?.code === "23514" || error?.code === "23503") throw new FathomError("Elegí una llamada de esta ficha.");
     if (missingCrm(error)) throw new FathomError("Falta aplicar la migración de minutas del CRM.");
     if (error || !data) throw new FathomError("No se pudo guardar la minuta en esta ficha.");
-    if (data.lead_id) revalidatePath(`/leads/${data.lead_id}`);
-    if (data.client_id) revalidatePath(`/leads/clientes/${data.client_id}`);
-    return { ok: true as const, message: "Minuta importada." };
+    revalidateNote(data);
+    return { ok: true as const, message: appointmentId ? "Minuta importada y vinculada a la llamada." : "Minuta importada." };
   } catch (error) {
     return { ok: false as const, message: fathomMessage(error) };
   }

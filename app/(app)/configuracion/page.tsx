@@ -1,4 +1,4 @@
-import { Bot, CalendarDays, KeyRound, Mail, MessageSquare, Sparkles, Tags, UserRound } from "lucide-react";
+import { Bell, Bot, CalendarDays, KeyRound, Mail, MessageSquare, Sparkles, Tags, UserRound } from "lucide-react";
 
 import { ActorOverridesForm } from "@/components/settings/actor-overrides-form";
 import { ApifyKeyForm } from "@/components/settings/apify-key-form";
@@ -11,6 +11,8 @@ import { SalesProfileForm } from "@/components/settings/sales-profile-form";
 import { InstagramConnection } from "@/components/settings/instagram-connection";
 import { ZernioConnection } from "@/components/settings/zernio-connection";
 import { GmailConnection } from "@/components/settings/gmail-connection";
+import { TelegramAlertsSetting } from "@/components/settings/telegram-alerts-setting";
+import { getTelegramAlertsSettings } from "@/lib/crm/telegram/settings";
 import { mailboxStatus } from "@/lib/mail/connection";
 import { listChannelAccounts } from "@/lib/chats/queries";
 import { getChatAssistantAccounts } from "@/lib/chats/attention-queries";
@@ -31,7 +33,7 @@ import {
 export const metadata = { title: "Configuración" };
 
 export default async function ConfiguracionPage({ searchParams }: { searchParams: Promise<{ gmail?: string }> }) {
-  const [apifyStatus, geminiStatus, huaweiMaasStatus, salesProfile, industries, actorOverrides, instagramStatus, chatsStatus, gmailStatus, fathomStatus, assistantStatus, query] =
+  const [apifyStatus, geminiStatus, huaweiMaasStatus, salesProfile, industries, actorOverrides, instagramStatus, chatsStatus, gmailStatus, fathomStatus, assistantStatus, telegram, query] =
     await Promise.all([
       getApifyKeyStatus(),
       getGeminiKeyStatus(),
@@ -44,6 +46,7 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
       mailboxStatus(),
       getFathomKeyStatus(),
       getChatAssistantAccounts(),
+      getTelegramAlertsSettings(),
       searchParams,
     ]);
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
@@ -62,6 +65,11 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
 
         {/* ── Gestor de Leads ──────────────────────────────────────────── */}
         <div className="flex flex-col gap-6 border-t border-lm-line pt-6">
+          <div id="telegram" className="scroll-mt-16">
+            <Section title={<span className="flex items-center gap-2"><Bell className="size-4 text-lm-ink-2" /> Alertas de Telegram</span>}>
+              <Panel className="p-4"><TelegramAlertsSetting {...telegram} /></Panel>
+            </Section>
+          </div>
           <p className="font-lm-sans text-xs font-semibold tracking-[0.14em] text-lm-signal-text uppercase">
             Gestor de Leads
           </p>
@@ -143,7 +151,7 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
           <div id="fathom" className="scroll-mt-16">
             <Section
               title={<span className="flex items-center gap-2"><CalendarDays className="size-4 text-lm-ink-2" /> Minutas de Fathom</span>}
-              description="Importá resúmenes de reuniones desde un lead o un cliente. Cada usuario conecta su propia cuenta."
+              description="Importá minutas y vinculalas con las llamadas del lead o cliente. Cada usuario conecta su propia cuenta."
             >
               <Panel className="p-4">
                 <ApiKeyForm configured={fathomStatus.configured} masked={fathomStatus.masked}

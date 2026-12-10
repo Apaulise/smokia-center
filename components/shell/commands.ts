@@ -56,7 +56,8 @@ const KEYWORDS: Record<string, string> = {
 };
 
 export const COMMANDS: Command[] = [
-  { key: "inicio", group: "IR A", label: "Todos los gestores", section: "Inicio", href: "/", icon: LayoutGrid, shortcut: "G I", keywords: "inicio home" },
+  { key: "inicio", group: "IR A", label: "Hoy", section: "Inicio", href: "/leads/agencia", icon: LayoutGrid, shortcut: "G I", keywords: "inicio home pendientes" },
+  { key: "gestores", group: "IR A", label: "Más herramientas", section: "Inicio", href: "/gestores", icon: LayoutGrid, keywords: "gestores módulos" },
   ...MODULES.filter((module) => module.available).flatMap((module) =>
     (module.children ?? []).filter((child) => !child.soon).map<Command>((child) => ({
       key: child.href,

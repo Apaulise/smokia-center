@@ -1,4 +1,17 @@
 begin;
+insert into auth.users(id) values
+  ('00000000-0000-4000-8000-000000000001'),
+  ('00000000-0000-4000-8000-000000000002'),
+  ('00000000-0000-4000-8000-000000000003')
+on conflict (id) do nothing;
+insert into public.teams(id, owner_id)
+values ('00000000-0000-4000-8000-000000000010', '00000000-0000-4000-8000-000000000001')
+on conflict do nothing;
+insert into public.team_members(owner_id, team_id) values
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000010'),
+  ('00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000010')
+on conflict do nothing;
+
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000001';
 set local request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000001"}';
@@ -27,8 +40,11 @@ begin
   if (select count(*) from public.crm_projects where client_id = client) <> 2 then
     raise exception 'El socio no ve los dos proyectos del cliente';
   end if;
-  update public.crm_projects set current_stage_id = stage where id = project;
+  select edit_version into revision from public.crm_projects where id = project;
+  update public.crm_projects set current_stage_id = stage where id = project and edit_version = revision;
   if not found then raise exception 'El socio no puede editar el proyecto'; end if;
+  update public.crm_projects set current_stage_id = null where id = project and edit_version = revision;
+  if found then raise exception 'Un cambio de etapa viejo sobrescribió la etapa del proyecto'; end if;
   begin
     update public.crm_projects set current_stage_id = stage where id = other_project;
     raise exception 'Se aceptó una etapa de otro proyecto';

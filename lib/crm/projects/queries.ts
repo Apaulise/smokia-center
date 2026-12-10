@@ -3,6 +3,7 @@ import { missingCrm, readCrmPages } from "@/lib/crm/db";
 import type { ProjectOption } from "@/lib/crm/model";
 import { activeProjectStatuses, type Project, type ProjectStatus, type ProjectSummary } from "@/lib/crm/projects/model";
 import { createClient } from "@/lib/supabase/server";
+import { orSafeTerm } from "@/lib/leads/search";
 
 const projectColumns = "*,crm_clients(name),crm_project_stages!crm_project_stages_project_id_fkey(id,name,position),crm_project_assignees(user_id)";
 const summaryColumns = `${projectColumns},total_tasks:crm_tasks!crm_task_project_client(count),completed_tasks:crm_tasks!crm_task_project_client(count)`;
@@ -67,16 +68,19 @@ export const listProjects = cache(async (clientId?: string) => {
   return { ready: !error, projects: data.map(toSummary) };
 });
 
-export async function listProjectPage({ clientId, status, assignee, page }: {
+export async function listProjectPage({ clientId, status, assignee, page, text }: {
   clientId?: string;
   status?: ProjectStatus;
   assignee?: string;
   page: number;
+  text?: string;
 }) {
   const db = await createClient();
   const query = db.from("crm_projects").select(pageColumns, { count: "exact" }).eq("completed_tasks.status", "done");
   if (clientId) query.eq("client_id", clientId);
   if (status) query.eq("status", status);
+  const term = text ? orSafeTerm(text) : "";
+  if (term) query.ilike("name", `%${term}%`);
   if (assignee === "sin-responsable") query.is("assignment_filter", null);
   else if (assignee) query.eq("assignment_filter.user_id", assignee).not("assignment_filter", "is", null);
   const from = (page - 1) * PROJECT_PAGE_SIZE;

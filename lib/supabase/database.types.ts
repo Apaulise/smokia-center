@@ -1718,6 +1718,7 @@ export type Database = {
           id: string
           lead_id: string | null
           client_id: string | null
+          appointment_id: string | null
           imported_by: string | null
           recording_id: string
           stage: string
@@ -1731,6 +1732,7 @@ export type Database = {
           id?: string
           lead_id?: string | null
           client_id?: string | null
+          appointment_id?: string | null
           imported_by?: string | null
           recording_id: string
           stage: string
@@ -1744,6 +1746,7 @@ export type Database = {
         Relationships: [
           { foreignKeyName: "crm_meeting_notes_lead_id_fkey"; columns: ["lead_id"]; referencedRelation: "leads"; referencedColumns: ["id"] },
           { foreignKeyName: "crm_meeting_notes_client_id_fkey"; columns: ["client_id"]; referencedRelation: "crm_clients"; referencedColumns: ["id"] },
+          { foreignKeyName: "crm_meeting_notes_appointment_id_fkey"; columns: ["appointment_id"]; referencedRelation: "appointments"; referencedColumns: ["id"] },
         ]
       }
       crm_board_colors: {
@@ -3043,6 +3046,17 @@ export type Database = {
       chats_set_sharing: {
         Args: { p_account: string; p_share: boolean }
         Returns: undefined
+      }
+      crm_context_calls: {
+        Args: { p_kind: string; p_id: string }
+        Returns: {
+          id: string
+          title: string
+          starts_at: string
+          status: Database["public"]["Enums"]["appointment_status"]
+          call_type: string | null
+          call_outcome: string | null
+        }[]
       }
       crm_save_task: {
         Args: { p_id: string | null; p_task: Json; p_assignees: string[] }

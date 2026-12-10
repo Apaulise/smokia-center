@@ -1,6 +1,5 @@
 import { Suspense } from "react";
 import { FollowUpQueue } from "@/components/leads/follow-up-queue";
-import { FollowUpTabs } from "@/components/leads/crm/sections";
 import { HeaderBar, PageHeading } from "@/components/ui/page-header";
 import { FollowUpMetricsPanel } from "@/components/leads/follow-up-metrics-panel";
 import { getFollowUpMetrics } from "@/lib/leads/follow-up-metrics";
@@ -20,7 +19,6 @@ export default async function SeguimientoPage() {
           title="Seguimiento"
           description="Leads ya contactados que siguen sin cerrar, con los más estancados primero."
         />
-        <FollowUpTabs active="prospectos" />
         <FollowUpQueue leads={leads} />
         <Suspense fallback={<div aria-label="Cargando resultados" role="status" className="h-24 rounded-lm-lg border border-lm-line bg-lm-surface/50" />}>
           <FollowUpResults metrics={metrics} />

@@ -53,10 +53,12 @@ export function AppointmentsList({
         const member = appointmentMember(appt.owner_id, members);
         const own = appt.owner_id === currentUserId;
         const reference = appt.crm_clients ?? appt.leads;
-        const referenceHref = appt.crm_clients ? `/leads/clientes/${appt.crm_clients.id}` : appt.leads && own ? `/leads/${appt.leads.id}` : null;
+        const referenceHref = appt.crm_clients
+          ? `/leads/clientes/${appt.crm_clients.id}#llamada-${appt.id}`
+          : appt.leads && own ? `/leads/${appt.leads.id}#reuniones` : null;
         const outcome = isCallOutcome(appt.call_outcome) && CALL_OUTCOME_LABEL[appt.call_outcome];
         return (
-          <li key={appt.id} className="grid min-w-0 grid-cols-[3.4rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-4 py-3 sm:grid-cols-[4rem_minmax(0,1fr)_auto] sm:gap-x-4">
+          <li key={appt.id} id={`llamada-${appt.id}`} className="grid min-w-0 scroll-mt-24 grid-cols-[3.4rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-4 py-3 sm:grid-cols-[4rem_minmax(0,1fr)_auto] sm:gap-x-4">
             <time dateTime={appt.starts_at} className="grid gap-0.5 whitespace-nowrap text-xs tabular-nums text-lm-ink-3">
               <span className="font-medium text-lm-ink-2">{formatDate.format(new Date(appt.starts_at))}</span>
               <span className="font-mono">{timeOfDay(appt.starts_at)}</span>

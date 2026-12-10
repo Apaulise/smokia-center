@@ -3,9 +3,8 @@
 import { ViewTransition, type ReactNode } from "react";
 
 /**
- * Envoltorio de una pantalla: al navegar, la anterior se desvanece rápido y la
- * nueva entra con un fundido corto y 8px de subida (CSS en globals.css:
- * `.lm-page-in` / `.lm-page-out`). La sidebar queda fuera, así que no se mueve.
+ * La pantalla nueva entra con un fundido corto. La barra lateral y el submenú
+ * superior viven en el layout, fuera de la transición.
  *
  * Va en `template.tsx` y no en el layout: un layout persiste entre rutas y
  * nunca dispara "entrar"; un template se remonta en cada cambio de ruta. Eso
@@ -14,7 +13,7 @@ import { ViewTransition, type ReactNode } from "react";
  */
 export function PageTransition({ children }: { children: ReactNode }) {
   return (
-    <ViewTransition enter="lm-page-in" exit="lm-page-out" default="none">
+    <ViewTransition enter="lm-page-in" default="none">
       {children}
     </ViewTransition>
   );

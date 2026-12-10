@@ -6,6 +6,7 @@ import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Select } from "@/components/ui/field";
+import { CrmPicker } from "@/components/leads/crm/picker";
 import { markAppointmentDone, updateAppointmentStatus } from "@/lib/leads/actions";
 import {
   APPOINTMENT_STATUSES,
@@ -50,19 +51,14 @@ export function AppointmentStatusSelect({
 
   return (
     <div className="grid gap-1">
-      <Select
-        aria-label={`Estado de ${appointment.title}`}
-        className={cn("h-9 w-34 text-xs", className)}
+      <CrmPicker
+        label={`Estado de ${appointment.title}`}
+        className={cn("min-h-10 text-xs sm:h-9 sm:min-h-9", className)}
         value={appointment.status}
         disabled={pending}
-        onChange={(event) => handleChange(event.target.value as AppointmentStatus)}
-      >
-        {APPOINTMENT_STATUSES.map((s) => (
-          <option key={s} value={s}>
-            {APPOINTMENT_STATUS_LABEL[s]}
-          </option>
-        ))}
-      </Select>
+        options={APPOINTMENT_STATUSES.map((value) => ({ value, label: APPOINTMENT_STATUS_LABEL[value] }))}
+        onChange={(value) => handleChange(value as AppointmentStatus)}
+      />
       {error ? <p role="alert" className="text-xs text-lm-danger">No se guardó el estado.</p> : null}
 
       {confirmOpen ? (

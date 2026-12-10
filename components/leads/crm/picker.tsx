@@ -42,8 +42,9 @@ export function CrmPicker(props: Selection & {
   options: PickerOption[];
   placeholder?: string;
   disabled?: boolean;
+  className?: string;
 }) {
-  const { id, label, name, options, placeholder = "Seleccioná una opción", disabled } = props;
+  const { id, label, name, options, placeholder = "Seleccioná una opción", disabled, className } = props;
   const [saved, setSaved] = useState<string[]>(() => props.multiple ? props.initial ?? [] : [props.initial ?? ""]);
   const value = props.value === undefined ? saved : props.multiple ? props.value : [props.value];
   const [open, setOpen] = useState(false);
@@ -152,7 +153,7 @@ export function CrmPicker(props: Selection & {
       {name ? value.map((item) => <input key={item} type="hidden" name={name} value={item} />) : null}
       <button ref={trigger} type="button" id={id} disabled={disabled} aria-expanded={open} aria-controls={`${uid}-options`}
         aria-label={`${label}: ${description}`}
-        className={cn(controlSize, "flex w-full min-w-0 items-center justify-between gap-2 rounded-lm-sm border border-lm-line-strong bg-lm-ink/5 px-3 text-left text-lm-ink transition-colors hover:bg-lm-ink/10 focus-visible:lm-focus disabled:opacity-50", open && "border-lm-signal bg-lm-signal-soft")}
+        className={cn(controlSize, "lm-pressable flex w-full min-w-0 items-center justify-between gap-2 rounded-lm-sm border border-lm-line-strong bg-lm-ink/5 px-3 text-left text-lm-ink transition-colors hover:bg-lm-ink/10 focus-visible:lm-focus disabled:opacity-50", open && "border-lm-signal bg-lm-signal-soft", className)}
         onClick={() => open ? close() : show()}>
         {selected.length === 1 && selected[0].swatch ? <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: selected[0].swatch }} /> : null}
         <span className="min-w-0 flex-1 truncate">{description}</span>

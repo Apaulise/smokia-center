@@ -7,25 +7,48 @@ import { CrmPicker } from "@/components/leads/crm/picker";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { importFathomMeeting, loadFathomMeetings } from "@/lib/fathom/actions";
-import { meetingStages, type MeetingChoice, type MeetingContext } from "@/lib/fathom/model";
+import { callLabel, matchesCall, meetingStages, type ContextCall, type MeetingChoice, type MeetingContext } from "@/lib/fathom/model";
+import { isCallType, type CallType } from "@/lib/leads/appointments";
 
 const formatDate = new Intl.DateTimeFormat("es-AR", {
   dateStyle: "short", timeStyle: "short", timeZone: "America/Argentina/Buenos_Aires",
 });
 
-export function ImportFathomMeeting({ context, imported }: { context: MeetingContext; imported: string[] }) {
+const stageForCall: Record<CallType, (typeof meetingStages)[number]["value"]> = {
+  discovery: "diagnosis", sales: "sale", onboarding: "onboarding",
+};
+
+export function ImportFathomMeeting({ context, imported, calls = [], fixedCall }: {
+  context: MeetingContext;
+  imported: string[];
+  calls?: ContextCall[];
+  fixedCall?: ContextCall;
+}) {
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const [choices, setChoices] = useState<MeetingChoice[]>([]);
   const [next, setNext] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState("");
   const [stage, setStage] = useState("");
+  const [callId, setCallId] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const selected = choices.find((choice) => choice.id === selectedId);
-  const options = choices.filter(({ id }) => !imported.includes(id)).map(({ id, title, at }) => ({
+  const available = choices.filter(({ id }) => !imported.includes(id));
+  const recommendedMeetings = fixedCall ? available.filter((meeting) => matchesCall(meeting, fixedCall)) : [];
+  const recommendedMeeting = recommendedMeetings.length === 1 ? recommendedMeetings[0].id : null;
+  const options = available.map(({ id, title, at }) => ({
     value: id, label: `${title} · ${formatDate.format(new Date(at))}`,
-  }));
+    group: id === recommendedMeeting ? "Posible coincidencia" : undefined,
+  })).sort((a, b) => Number(Boolean(b.group)) - Number(Boolean(a.group)));
+  const recommendedCalls = selected && !fixedCall ? calls.filter((call) => matchesCall(selected, call)) : [];
+  const recommendedCall = recommendedCalls.length === 1 ? recommendedCalls[0].id : null;
+
+  function chooseCall(id: string) {
+    setCallId(id);
+    const type = calls.find((call) => call.id === id)?.call_type;
+    if (!stage && isCallType(type)) setStage(stageForCall[type]);
+  }
 
   function load(cursor: string | null) {
     setError("");
@@ -48,7 +71,9 @@ export function ImportFathomMeeting({ context, imported }: { context: MeetingCon
     setError("");
     startTransition(async () => {
       try {
-        const result = await importFathomMeeting(context, { id: selected.id, cursor: selected.cursor, stage });
+        const result = await importFathomMeeting(context, {
+          id: selected.id, cursor: selected.cursor, stage, appointmentId: fixedCall?.id ?? (callId || null),
+        });
         if (!result.ok) return setError(result.message);
         setNotice(result.message);
         setOpen(false);
@@ -64,16 +89,19 @@ export function ImportFathomMeeting({ context, imported }: { context: MeetingCon
         setChoices([]);
         setNext(null);
         setSelectedId("");
-        setStage("");
+        setStage(isCallType(fixedCall?.call_type) ? stageForCall[fixedCall.call_type] : "");
+        setCallId("");
         setNotice("");
         setOpen(true);
         load(null);
       }}>
         <Download className="size-4" />
-        Importar de Fathom
+        {fixedCall ? "Importar minuta" : "Importar de Fathom"}
       </Button>
       {notice ? <span role="status" className="text-xs text-lm-success">{notice}</span> : null}
-      <Dialog open={open} title="Importar minuta" description="Elegí la reunión y el tipo de llamada. La minuta será visible para quienes tengan acceso a la ficha."
+      <Dialog open={open} title="Importar minuta" description={fixedCall
+        ? callLabel(fixedCall)
+        : "La minuta será visible para quienes tengan acceso a la ficha."}
         onClose={() => { if (!pending) setOpen(false); }}>
         <form method="post" className="grid gap-4" onSubmit={(event) => { event.preventDefault(); save(); }}>
           {pending ? <p role="status" className="text-sm text-lm-ink-2">Consultando Fathom…</p> : null}
@@ -86,6 +114,15 @@ export function ImportFathomMeeting({ context, imported }: { context: MeetingCon
           {next ? <Button type="button" variant="ghost" disabled={pending} onClick={() => load(next)}>Ver reuniones anteriores</Button> : null}
           {error && !choices.length && !next ? (
             <Button type="button" disabled={pending} onClick={() => load(null)}>Reintentar</Button>
+          ) : null}
+          {!fixedCall && options.length > 0 && calls.length > 0 ? (
+            <CrmPicker label="Llamada vinculada" value={callId} onChange={chooseCall} disabled={pending} options={[
+              { value: "", label: "Sin vincular a una llamada" },
+              ...calls.map((call) => ({
+                value: call.id,
+                label: `${callLabel(call)}${call.id === recommendedCall ? " · Posible coincidencia" : ""}`,
+              })),
+            ]} />
           ) : null}
           {options.length ? (
             <fieldset className="flex flex-wrap gap-2.5" disabled={pending}>

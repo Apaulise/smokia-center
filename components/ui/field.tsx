@@ -63,7 +63,7 @@ interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
 }
 
 export function Select({ className, error, ...props }: SelectProps) {
-  return <select className={cn(CONTROL, "h-9", error && "border-lm-danger", className)} {...props} />;
+  return <select className={cn(CONTROL, "lm-select h-9", error && "border-lm-danger", className)} {...props} />;
 }
 
 interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {

@@ -1,10 +1,9 @@
 import { ArrowDownRight, ArrowLeft, ArrowRight, ChevronRight, Users } from "lucide-react";
-import Form from "next/form";
 import Link from "next/link";
 
 import { NewAgencyLead } from "@/components/agency/new-lead";
-import { Button, ButtonLink } from "@/components/ui/button";
-import { Field, Input, Select } from "@/components/ui/field";
+import { ButtonLink } from "@/components/ui/button";
+import { LiveFilterBar } from "@/components/ui/live-filter-bar";
 import { Kpi, KpiRow } from "@/components/ui/kpi-row";
 import { HeaderBar, PageHeading } from "@/components/ui/page-header";
 import { Spotlight } from "@/components/ui/spotlight";
@@ -57,25 +56,11 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
           </KpiRow>
         ) : null}
         <search aria-label="Buscar oportunidades">
-          <Form key={JSON.stringify([query, source, stage])} action={PATH} className="flex flex-wrap items-end gap-3 rounded-lm-lg border border-lm-line bg-lm-surface/70 p-3 sm:p-4">
-            <Field label="Buscar lead" htmlFor="agency-pipeline-search" className="min-w-0 flex-1 basis-48">
-              <Input id="agency-pipeline-search" name="q" type="search" defaultValue={query} maxLength={80} className="min-h-11 text-base sm:text-sm" placeholder="Nombre, correo o teléfono" />
-            </Field>
-            <Field label="Origen" htmlFor="agency-pipeline-source" className="min-w-0">
-              <Select id="agency-pipeline-source" name="origen" defaultValue={source} className="min-h-11">
-                <option value="">Todos</option>
-                {acquisitionSources.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-              </Select>
-            </Field>
-            <Field label="Etapa" htmlFor="agency-pipeline-stage" className="min-w-0">
-              <Select id="agency-pipeline-stage" name="etapa" defaultValue={stage ?? ""} className="min-h-11">
-                <option value="">Todas</option>
-                {pipelineColumns.map((column) => <option key={column} value={column}>{column}</option>)}
-              </Select>
-            </Field>
-            <Button type="submit" className="min-h-11">Buscar</Button>
-            {query || source || stage ? <ButtonLink href={PATH} variant="ghost" className="min-h-11">Limpiar</ButtonLink> : null}
-          </Form>
+          <LiveFilterBar action={PATH} className="rounded-lm-lg border border-lm-line bg-lm-surface/70 p-3 sm:p-4" fields={[
+            { name: "q", label: "Buscar lead", value: query, kind: "search", placeholder: "Nombre, correo o teléfono", maxLength: 80 },
+            { name: "origen", label: "Origen", value: source, options: [{ value: "", label: "Todos" }, ...acquisitionSources] },
+            { name: "etapa", label: "Etapa", value: stage ?? "", options: [{ value: "", label: "Todas" }, ...pipelineColumns.map((value) => ({ value, label: value }))] },
+          ]} />
         </search>
         {stage ? (
           <div className="flex flex-wrap items-center gap-2">

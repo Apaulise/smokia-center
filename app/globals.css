@@ -386,18 +386,18 @@
 
 /*
  * Navegación fluida (fuera de @layer: los pseudo-elementos de view transition
- * son globales). La pantalla nueva entra de inmediato y el rastro de
- * la anterior se desvanece en paralelo. Sin rebote ni escala.
+ * son globales). La pantalla nueva aparece con un fundido corto.
+ * El esqueleto de carga se desvanece al llegar el contenido.
  */
 ::view-transition {
   /* Que un clic durante la transición llegue a la página viva. */
   pointer-events: none;
 }
 ::view-transition-old(.lm-page-out) {
-  animation: 90ms var(--lm-ease-mobile) both lm-page-out;
+  animation: 70ms ease-out both lm-page-out;
 }
 ::view-transition-new(.lm-page-in) {
-  animation: 160ms var(--lm-ease-mobile) both lm-page-in;
+  animation: 110ms ease-out both lm-page-in;
 }
 @keyframes lm-page-out {
   to {
@@ -406,8 +406,7 @@
 }
 @keyframes lm-page-in {
   from {
-    opacity: 0;
-    transform: translate3d(0, 4px, 0);
+    opacity: 0.75;
   }
 }
 
@@ -538,7 +537,25 @@ html.lm-theme-fade *::after {
   --lm-signal-light: #ffe2a5;
   --lm-shell-gap: 0px;
   --lm-shell-y: calc(56px + env(safe-area-inset-top, 0px));
+  --lm-agency-nav-size: 3.25rem;
   --lm-ease-mobile: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.lm-stage:has(> .lm-agency-nav) {
+  --lm-agency-nav-height: var(--lm-agency-nav-size);
+}
+
+.lm-agency-nav {
+  height: var(--lm-agency-nav-size);
+  scrollbar-width: none;
+}
+
+.lm-page-min:has(> .lm-agency-nav) {
+  --lm-agency-nav-height: var(--lm-agency-nav-size);
+}
+
+.lm-inbox-frame {
+  height: calc(100dvh - 3.5rem - var(--lm-shell-y) - var(--lm-agency-nav-height, 0px));
 }
 
 @keyframes lm-sheet-in {
@@ -556,6 +573,14 @@ html.lm-theme-fade *::after {
   .lm-inbox-frame:has(.lm-chat-active) {
     height: var(--lm-chat-viewport, 100dvh);
     padding-top: env(safe-area-inset-top, 0px);
+  }
+  .lm-stage:has(.lm-chat-active) > .lm-agency-nav {
+    height: calc(var(--lm-agency-nav-height) + env(safe-area-inset-top, 0px));
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .lm-stage:has(> .lm-agency-nav) .lm-inbox-frame:has(.lm-chat-active) {
+    height: calc(var(--lm-chat-viewport, 100dvh) - var(--lm-agency-nav-height) - env(safe-area-inset-top, 0px));
+    padding-top: 0;
   }
   .lm-inbox-frame { padding-bottom: env(safe-area-inset-bottom, 0px); }
   .lm-chat-thread { animation: lm-thread-in 170ms var(--lm-ease-mobile) both; }
@@ -724,11 +749,62 @@ html.lm-theme-fade *::after {
     inset: -10rem auto auto -10rem;
     width: 20rem;
     height: 20rem;
-    background: radial-gradient(circle, color-mix(in srgb, var(--color-lm-signal) 19%, transparent), transparent 68%);
+    background: radial-gradient(circle, var(--lm-card-glow, color-mix(in srgb, var(--color-lm-signal) 19%, transparent)), transparent 68%);
   }
 
   [data-illuminated] > .lm-spotlight-layer {
     opacity: 1;
+  }
+}
+
+[data-theme="light"] {
+  --lm-card-glow: rgb(172 111 12 / 25%);
+}
+
+.lm-select {
+  color-scheme: inherit;
+}
+
+.lm-select option,
+.lm-select optgroup {
+  background-color: var(--color-lm-raised);
+  color: var(--color-lm-ink);
+}
+
+@supports (appearance: base-select) and selector(::picker(select)) {
+  .lm-select:not([multiple], [size]),
+  .lm-select:not([multiple], [size])::picker(select) {
+    appearance: base-select;
+  }
+
+  .lm-select:not([multiple], [size])::picker(select) {
+    max-height: min(19rem, 60dvh);
+    margin-block: 0.3rem;
+    overflow: auto;
+    border: 1px solid var(--color-lm-line-strong);
+    border-radius: 0.75rem;
+    background: var(--color-lm-raised);
+    padding: 0.25rem;
+    box-shadow: 0 12px 30px rgb(0 0 0 / 17%);
+  }
+
+  .lm-select::picker-icon {
+    color: var(--color-lm-ink-2);
+  }
+
+  .lm-select option {
+    min-height: 2.5rem;
+    border-radius: 0.4rem;
+    padding: 0.45rem 0.65rem;
+  }
+
+  .lm-select option:checked {
+    background-color: var(--color-lm-signal-soft);
+    color: var(--color-lm-signal-text);
+  }
+
+  .lm-select option:is(:hover, :focus-visible):not(:checked) {
+    background-color: color-mix(in srgb, var(--color-lm-ink) 9%, var(--color-lm-raised));
   }
 }
 
@@ -778,7 +854,7 @@ html.lm-theme-fade *::after {
 
 /* Alto mínimo de una pantalla dentro del escenario: el viewport menos lo que ocupa el shell. */
 .lm-page-min {
-  min-height: calc(100dvh - var(--lm-shell-y));
+  min-height: calc(100dvh - var(--lm-shell-y) - var(--lm-agency-nav-height, 0px));
 }
 
 .lm-btn-liquid {

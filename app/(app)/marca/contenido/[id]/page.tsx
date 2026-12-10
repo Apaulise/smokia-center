@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { hookText } from "@/components/brand/analysis/retention-list";
+import { ClassificationForm } from "@/components/brand/content/classification-form";
 import { ResultDetail } from "@/components/brand/content/result-detail";
 import { BrandLineChart, type LineChartPoint, type LineChartSeries } from "@/components/brand/dashboard/line-chart";
 import { FollowerGainCard } from "@/components/brand/goals/follower-gain-card";
@@ -11,6 +12,7 @@ import { PostThumb } from "@/components/brand/post-thumb";
 import { ContentAttribution } from "@/components/leads/execution/content-attribution";
 import { Card, CardBody, CardHeader, Crumbs, Eyebrow, Tag } from "@/components/ui/card";
 import { HeaderBar } from "@/components/ui/page-header";
+import { videoKinds } from "@/lib/brand/content-analytics";
 import { extractHashtags } from "@/lib/brand/insights";
 import { getKnowledgeForPost } from "@/lib/brand/knowledge/queries";
 import { COLLECTION_LABEL, ORIGIN_LABEL } from "@/lib/brand/knowledge/schema";
@@ -203,6 +205,22 @@ export default async function ContenidoDetallePage({ params }: { params: Promise
           </div>
 
           <ResultDetail result={results[id]} publishedAt={post.published_at} />
+          {post.brand_accounts?.platform === PLATFORM ? (
+            <Card>
+              <CardHeader
+                title="Clasificación de la pieza"
+                description="Si dejás la etapa vacía, el reporte usa la de su automatización de Instagram cuando está disponible."
+              />
+              <CardBody>
+                <ClassificationForm
+                  id={post.id}
+                  video={videoKinds.has(post.kind)}
+                  classification={{ editorial_stage: post.editorial_stage ?? null, face_visible: post.face_visible ?? null }}
+                />
+              </CardBody>
+            </Card>
+          ) : null}
+
           <ContentAttribution days={30} post={post.external_id} compact />
 
           <Card>

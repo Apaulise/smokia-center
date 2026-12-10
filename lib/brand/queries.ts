@@ -1,3 +1,4 @@
+import { asContentAnalytics } from "@/lib/brand/content-analytics-db";
 import { classifyPosts } from "@/lib/brand/insights/baseline";
 import type { AnalysisPost, PostResult } from "@/lib/brand/insights/types";
 import type { BrandPlatform } from "@/lib/brand/sources/types";
@@ -7,6 +8,8 @@ import type { Database } from "@/lib/supabase/database.types";
 export type ContentSortField =
   | "published_at"
   | "views"
+  | "likes"
+  | "comments"
   | "reel_avg_watch_time_ms"
   | "reel_skip_rate"
   | "saved"
@@ -78,10 +81,10 @@ export async function getBrandContentLibrary(
 }
 
 export async function getBrandPost(postId: string) {
-  const supabase = await createClient();
+  const supabase = asContentAnalytics(await createClient());
   const { data, error } = await supabase
     .from("brand_posts")
-    .select("*, brand_accounts(username, display_name)")
+    .select("*, brand_accounts(platform, username, display_name)")
     .eq("id", postId)
     .maybeSingle();
   if (error) throw error;

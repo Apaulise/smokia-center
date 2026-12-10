@@ -1,12 +1,8 @@
 import { ArrowUpRight, Building2 } from "lucide-react";
-import Form from "next/form";
 import Link from "next/link";
 import { ClientEditor } from "@/components/leads/crm/client-editor";
-import { CrmPicker } from "@/components/leads/crm/picker";
-import { actionSize, controlSize } from "@/components/leads/crm/styles";
 import { CrmUnavailable } from "@/components/leads/crm/sections";
-import { Button, ButtonLink } from "@/components/ui/button";
-import { Field, Input } from "@/components/ui/field";
+import { LiveFilterBar } from "@/components/ui/live-filter-bar";
 import { Kpi, KpiRow } from "@/components/ui/kpi-row";
 import { HeaderBar, PageHeading } from "@/components/ui/page-header";
 import { Spotlight } from "@/components/ui/spotlight";
@@ -53,22 +49,11 @@ export default async function ClientsPage({ searchParams }: PageProps<"/leads/cl
               <Kpi label="En renovación" value={clients.filter((client) => client.status === "renewal").length} />
             </KpiRow>
             <search aria-label="Buscar clientes">
-              <Form key={JSON.stringify([query, status, assignee])} action="/leads/clientes" className="flex flex-wrap items-end gap-3 rounded-lm-lg border border-lm-line bg-lm-surface/70 p-3 sm:p-4">
-                <Field htmlFor="clients-query" label="Empresa o contacto" className="min-w-0 flex-1 basis-48">
-                  <Input className={controlSize} id="clients-query" name="q" type="search" defaultValue={query} maxLength={160} />
-                </Field>
-                <Field htmlFor="clients-status" label="Estado">
-                  <CrmPicker id="clients-status" label="Estado" name="estado" initial={status ?? ""}
-                    options={[{ value: "", label: "Todos" }, ...clientStatuses.map((value) => ({ value, label: clientStatusLabels[value] }))]} />
-                </Field>
-                <Field htmlFor="clients-assignee" label="Responsable" className="min-w-0">
-                  <CrmPicker id="clients-assignee" label="Responsable" name="responsable" initial={assignee ?? ""}
-                    options={[{ value: "", label: "Todos" }, ...people.map(({ id, label }) => ({ value: id, label })),
-                      { value: "sin-responsable", label: "Sin responsable" }]} />
-                </Field>
-                <Button type="submit" className={actionSize}>Buscar</Button>
-                {query || status || assignee ? <ButtonLink href="/leads/clientes" variant="ghost" className={actionSize}>Limpiar</ButtonLink> : null}
-              </Form>
+              <LiveFilterBar action="/leads/clientes" className="rounded-lm-lg border border-lm-line bg-lm-surface/70 p-3 sm:p-4" fields={[
+                { name: "q", label: "Empresa o contacto", kind: "search", value: query, maxLength: 160 },
+                { name: "estado", label: "Estado", value: status ?? "", options: [{ value: "", label: "Todos" }, ...clientStatuses.map((value) => ({ value, label: clientStatusLabels[value] }))] },
+                { name: "responsable", label: "Responsable", value: assignee ?? "", options: [{ value: "", label: "Todos" }, ...people.map(({ id, label }) => ({ value: id, label })), { value: "sin-responsable", label: "Sin responsable" }] },
+              ]} />
             </search>
             {filtered.length ? (
               <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">

@@ -1,8 +1,8 @@
 import { Inbox } from "lucide-react";
-import Form from "next/form";
 
 import { AttentionCaseActions } from "@/components/leads/chats/attention-case-actions";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button";
+import { LiveFilterBar } from "@/components/ui/live-filter-bar";
 import { EmptyState } from "@/components/ui/feedback";
 import { HeaderBar, PageHeading } from "@/components/ui/page-header";
 import { attentionFilters, attentionTags, type AttentionFilter, type AttentionKind } from "@/lib/chats/attention-case";
@@ -15,7 +15,6 @@ export const metadata = { title: "Requiere atención" };
 const filterLabels: Record<AttentionFilter, string> = { pendientes: "Pendientes", "sin-responsable": "Sin responsable", mios: "Mis casos", resueltos: "Atendidos" };
 const kindLabels: Record<AttentionKind, string> = { meeting: "Posible reunión", review: "Intervención humana", unconfirmed: "Envío sin confirmar" };
 const tagLabels = { negocio: "Negocio", agenda: "Agenda", curioso: "Curioso", seguimiento: "Seguimiento" };
-const control = "min-h-11 rounded-lm-sm border border-lm-line bg-lm-surface px-3 text-sm text-lm-ink focus-visible:lm-focus";
 const root = "/leads/chats/atencion";
 
 export default async function ChatAttentionPage({ searchParams }: PageProps<"/leads/chats/atencion">) {
@@ -38,29 +37,13 @@ export default async function ChatAttentionPage({ searchParams }: PageProps<"/le
   return <>
     <HeaderBar breadcrumb="Gestor de Leads / Chats / Requiere atención" />
     <div className="mx-auto grid w-full max-w-5xl gap-6 px-4 py-6 sm:px-6 lg:px-8">
-      <PageHeading title="Requiere atención" description="Conversaciones de Instagram que el agente derivó al equipo."
-        action={<div className="flex flex-wrap gap-2"><ButtonLink href="/leads/chats/evaluaciones">Evaluar agente</ButtonLink>
-          <ButtonLink href="/leads/chats" variant="ghost">Volver a Chats</ButtonLink></div>} />
-      <Form action={root} key={`${filter}/${tag ?? ""}/${person ?? ""}`} className="flex flex-wrap items-end gap-3">
-        <label className="grid gap-1 text-xs text-lm-ink-2">Estado
-          <select className={control} name="estado" defaultValue={filter}>
-            {attentionFilters.map((value) => <option key={value} value={value}>{filterLabels[value]}</option>)}
-          </select>
-        </label>
-        <label className="grid gap-1 text-xs text-lm-ink-2">Etiqueta
-          <select className={control} name="etiqueta" defaultValue={tag ?? ""}>
-            <option value="">Todas</option>
-            {attentionTags.map((value) => <option key={value} value={value}>{tagLabels[value]}</option>)}
-          </select>
-        </label>
-        <label className="grid gap-1 text-xs text-lm-ink-2">Usuario del CRM
-          <select className={control} name="usuario" defaultValue={person ?? ""}>
-            <option value="">Todos</option>
-            {[...members].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-          </select>
-        </label>
-        <Button type="submit" className="min-h-11">Filtrar</Button>
-      </Form>
+      <PageHeading title="Requiere atención" description="Revisá las conversaciones que necesitan la intervención del equipo."
+        action={<ButtonLink href="/leads/chats?f=por_responder" variant="ghost">Volver a DMs</ButtonLink>} />
+      <LiveFilterBar action={root} fields={[
+        { name: "estado", label: "Estado", value: filter, resetValue: "pendientes", options: attentionFilters.map((value) => ({ value, label: filterLabels[value] })) },
+        { name: "etiqueta", label: "Etiqueta", value: tag ?? "", options: [{ value: "", label: "Todas" }, ...attentionTags.map((value) => ({ value, label: tagLabels[value] }))] },
+        ...(filter === "pendientes" || filter === "resueltos" ? [{ name: "usuario", label: "Usuario del CRM", value: person ?? "", options: [{ value: "", label: "Todos" }, ...[...members].map(([value, label]) => ({ value, label }))] }] : []),
+      ]} />
       {error ? <EmptyState icon={<Inbox className="size-5" />} title="No se pudo cargar la cola"
         description={error.code === "PGRST205" || error.code === "42P01" ? "Falta aplicar la migración de Requiere atención en este entorno." : "Volvé a abrir la bandeja para reintentar."}
         action={<ButtonLink href={root}>Actualizar</ButtonLink>} /> : null}

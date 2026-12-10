@@ -13,6 +13,8 @@ const PLATFORM = "INSTAGRAM" as const;
 const SORT_FIELDS: ContentSortField[] = [
   "published_at",
   "views",
+  "likes",
+  "comments",
   "reel_avg_watch_time_ms",
   "reel_skip_rate",
   "saved",

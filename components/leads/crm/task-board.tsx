@@ -228,10 +228,10 @@ function TaskRow({ task, people, contexts, projects, fixed, fixedProject, kanban
   const card = useRef<HTMLLIElement>(null);
 
   return (
-    <li ref={card} data-task-card={kanban ? task.id : undefined}
+    <li ref={card} id={`tarea-${task.id}`} data-task-card={kanban ? task.id : undefined}
       className={kanban
-        ? `lm-spotlight flex min-w-0 flex-col gap-3 rounded-lm-md border border-lm-line bg-lm-raised px-3 py-3 focus-within:border-lm-signal/45 motion-safe:transition-opacity motion-safe:duration-150 ${dragging ? "opacity-45" : ""}`
-        : "flex min-w-0 flex-col gap-2 border-b border-lm-line px-3 py-3 last:border-b-0 @lg:flex-row @lg:items-start @lg:justify-between"}>
+        ? `lm-spotlight flex min-w-0 scroll-mt-24 flex-col gap-3 rounded-lm-md border border-lm-line bg-lm-raised px-3 py-3 focus-within:border-lm-signal/45 motion-safe:transition-opacity motion-safe:duration-150 ${dragging ? "opacity-45" : ""}`
+        : "flex min-w-0 scroll-mt-24 flex-col gap-2 border-b border-lm-line px-3 py-3 last:border-b-0 @lg:flex-row @lg:items-start @lg:justify-between"}>
       {kanban ? <Spotlight /> : null}
       <div className="min-w-0 flex-1">
         <div className="flex items-start gap-2">

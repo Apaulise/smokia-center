@@ -1,52 +1,56 @@
 "use client";
 
-import { usePathname } from "next/navigation";
-import { Building2, CalendarDays, ChartNoAxesCombined, FolderKanban, LayoutDashboard, ListChecks, Wallet } from "lucide-react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useRef } from "react";
 
+import { agencySections, contentLinks, deliveryLinks, salesLinks } from "@/components/agency/sections";
 import { usePendingPath } from "@/components/shell/navigation-state";
+import { LinkPending } from "@/components/ui/link-pending";
 import { cn } from "@/lib/utils";
-
-const sections = [
-  { label: "Resumen", href: "/leads/agencia", icon: LayoutDashboard, match: /^\/leads\/agencia$/ },
-  { label: "CRM", href: "/leads/embudo", icon: Building2, match: /^\/leads\/(embudo|clientes|objetivo)(\/|$)|^\/leads\/[\da-f-]{36}$/i },
-  { label: "Llamadas", href: "/leads/agenda", icon: CalendarDays, match: /^\/leads\/agenda(\/|$)/ },
-  { label: "Finanzas", href: "/facturacion", icon: Wallet, match: /^\/facturacion(\/|$)/ },
-  { label: "Proyectos", href: "/leads/proyectos", icon: FolderKanban, match: /^\/leads\/proyectos(\/|$)/ },
-  { label: "Tareas", href: "/leads/seguimiento/tareas", icon: ListChecks, match: /^\/leads\/seguimiento\/tareas(\/|$)/ },
-  { label: "Contenido", href: "/leads/agencia/contenido", icon: ChartNoAxesCombined, match: /^\/leads\/agencia\/contenido$|^\/marca\/(contenido|analisis|planificador)(\/|$)/ },
-] as const;
 
 export function AgencyNavigation() {
   const pathname = usePathname();
   const pending = usePendingPath();
-  const current = sections.find((section) => section.match.test(pathname));
-  if (!current && pathname !== "/leads") return null;
+  const section = agencySections.find(({ route }) => route.test(pathname));
+  const paths = section?.key === "ventas" ? salesLinks : section?.key === "entregas" ? deliveryLinks : section?.key === "contenido" ? contentLinks : [];
+  if (!section || !paths.length) return null;
+
+  const current = paths.find(({ path }) => pathname === path || pathname.startsWith(`${path}/`));
+  return <AgencySubmenu section={section.label} links={paths} activeHref={current?.href}
+    pendingHref={paths.find(({ path }) => pending === path)?.href} />;
+}
+
+export function AgencySubmenu({ section, links, activeHref, pendingHref }: {
+  section: string;
+  links: readonly { label: string; href: string }[];
+  activeHref?: string;
+  pendingHref?: string;
+}) {
+  const nav = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const menu = nav.current;
+    const current = menu?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!menu || !current || menu.scrollWidth <= menu.clientWidth) return;
+
+    const start = current.offsetLeft - 8;
+    const end = current.offsetLeft + current.offsetWidth + 8;
+    if (start < menu.scrollLeft) menu.scrollLeft = start;
+    else if (end > menu.scrollLeft + menu.clientWidth) menu.scrollLeft = end - menu.clientWidth;
+  }, [activeHref, section]);
 
   return (
-    <nav aria-label="Operación de la agencia" className="border-b border-lm-line px-3 py-2 sm:px-5 lg:px-7">
-      <ul className="flex flex-wrap gap-0.5">
-        {sections.map(({ href, label, icon: Icon, match }) => {
-          const active = current?.href === href;
-          const loading = pending !== null && match.test(pending) && !active;
-          return (
-            <li key={href}>
-              <Link
-                href={href}
-                aria-current={active ? pathname === href ? "page" : "location" : undefined}
-                className={cn(
-                  "lm-pressable inline-flex min-h-10 items-center gap-1.5 rounded-lm-sm px-2.5 text-[13px] font-medium whitespace-nowrap motion-safe:transition-colors focus-visible:lm-focus sm:px-3",
-                  active ? "bg-lm-signal-soft text-lm-signal-text" : "text-lm-ink-2 hover:bg-lm-ink/6 hover:text-lm-ink",
-                  loading && "bg-lm-ink/6 text-lm-ink",
-                )}
-              >
-                <Icon size={15} strokeWidth={1.65} aria-hidden />
-                {label}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
+    <nav ref={nav} aria-label={`Vistas de ${section}`} className="lm-agency-nav relative flex min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain border-b border-lm-line px-3 sm:px-6">
+      {links.map(({ label, href }) => {
+        const active = href === activeHref;
+        return <Link key={href} href={href} aria-current={active ? "page" : undefined}
+          className={cn("relative inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded-lm-sm px-2.5 text-sm font-medium transition-colors duration-100 focus-visible:lm-focus motion-reduce:transition-none sm:h-10",
+            active ? "bg-lm-signal-soft font-semibold text-lm-signal-text" : "text-lm-ink-2 hover:bg-lm-ink/6 hover:text-lm-ink",
+            pendingHref === href && !active && "bg-lm-ink/6")}>
+          {label}<LinkPending />
+        </Link>;
+      })}
     </nav>
   );
 }

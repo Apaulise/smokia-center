@@ -54,7 +54,7 @@ export function FinanceReports({ entries, expenses, billingReady, expensesReady,
       </section>
 
       <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
-        <Card spotlight className="min-w-0" aria-labelledby="finanzas-evolucion">
+        <Card className="min-w-0" aria-labelledby="finanzas-evolucion">
           <ReportHeader id="finanzas-evolucion" title="Flujo de caja mensual" description="Cobros recibidos y gastos pagados por fecha de movimiento." />
           {billingReady || expensesReady ? (
             <CardBody>

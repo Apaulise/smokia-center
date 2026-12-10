@@ -107,11 +107,11 @@ export function Mailbox({ email, connection }: { email: string; connection: stri
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [refreshView]);
 
-  function closeThread() {
+  const closeThread = useCallback(() => {
     threadVersion.current++;
     setOrganizeOpen(false);
     setThread(null);
-  }
+  }, []);
 
   function navigate(next: Folder) {
     setFolderMenuOpen(false);
@@ -124,14 +124,22 @@ export function Mailbox({ email, connection }: { email: string; connection: stri
     setFolder(next);
   }
 
-  function submitSearch(event: FormEvent) {
-    event.preventDefault();
-    const value = searchInput.trim();
-    if (search === value) { refreshView(); return; }
+  const applySearch = useCallback((value: string) => {
+    if (search === value) return;
     closeThread();
     listVersion.current++;
-    setList((current) => ({ labels: current.labels, rows: [] }));
     setSearch(value);
+  }, [closeThread, search]);
+
+  useEffect(() => {
+    if (busy || searchInput.trim() === search) return;
+    const timer = window.setTimeout(() => applySearch(searchInput.trim()), 380);
+    return () => window.clearTimeout(timer);
+  }, [applySearch, busy, search, searchInput]);
+
+  function submitSearch(event: FormEvent) {
+    event.preventDefault();
+    if (!busy) applySearch(searchInput.trim());
   }
 
   async function perform<T>(action: () => Promise<{ ok: true; value: T } | { ok: false; error: string }>, success: (value: T) => void) {
@@ -259,11 +267,10 @@ export function Mailbox({ email, connection }: { email: string; connection: stri
             <form onSubmit={submitSearch} className="flex min-w-0 flex-1 gap-1">
               <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lm-md border border-lm-line bg-lm-ink/4 px-2 focus-within:border-lm-signal-text sm:px-3">
                 <Search className="size-4 shrink-0 text-lm-ink-3" />
-                <input maxLength={1000} enterKeyHint="search" className="w-full min-w-0 rounded-lm-xs bg-transparent text-base text-lm-ink caret-lm-signal-text focus-visible:lm-focus placeholder:text-lm-ink-3"
+                <input type="search" maxLength={1000} enterKeyHint="search" className="w-full min-w-0 rounded-lm-xs bg-transparent text-base text-lm-ink caret-lm-signal-text focus-visible:lm-focus placeholder:text-lm-ink-3"
                   aria-label="Buscar en el correo" placeholder="Buscar en el correo" value={searchInput}
                   onChange={(event) => setSearchInput(event.target.value)} />
               </label>
-              <Button type="submit" className="min-h-10" variant="ghost" disabled={busy}>Buscar</Button>
             </form>
             <Button className="min-h-10 px-2" variant="ghost" aria-label="Actualizar correo" title="Actualizar correo" disabled={loading || busy} onClick={refreshView}>
               <RefreshCw className={cn("size-4", loading && "motion-safe:animate-spin")} />
@@ -284,7 +291,7 @@ export function Mailbox({ email, connection }: { email: string; connection: stri
           ) : <>
             <div className="flex items-center justify-between gap-2 border-b border-lm-line px-4 py-3">
               <h2 className="truncate text-sm font-semibold">{search ? `Resultados en ${title}` : title}</h2>
-              {search && <Button className="min-h-9" variant="ghost" onClick={() => { setSearchInput(""); setSearch(""); }}>Limpiar búsqueda</Button>}
+              {search && <Button className="min-h-9" variant="ghost" onClick={() => { setSearchInput(""); applySearch(""); }}>Limpiar búsqueda</Button>}
             </div>
             {listError && <div className="space-y-3 px-4 py-6 text-sm" role="alert">
               <p className="text-lm-danger">{listError}</p>

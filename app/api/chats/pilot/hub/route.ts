@@ -24,6 +24,7 @@ function reply(data: unknown, status = 200, headers?: Record<string, string>) {
 
 async function readScope(request: Request) {
   const local = isChatPilot();
+  if (!local && process.env.ALTAB_AI_HUB_HOSTED_ENABLED !== "true") return reply(null, 404);
   const { CHAT_PILOT_INSTAGRAM_HANDLE: handle,
     CHAT_PILOT_HUB_TOKEN: token, CHAT_PILOT_HUB_READ_KEY: localKey, SUPABASE_SERVICE_ROLE_KEY: hostedKey,
     NEXT_PUBLIC_SUPABASE_URL: url } = process.env;

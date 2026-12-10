@@ -1,13 +1,11 @@
 import { CalendarClock, FolderKanban, ListTodo } from "lucide-react";
-import Form from "next/form";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { CrmPicker } from "@/components/leads/crm/picker";
 import { ProjectEditor } from "@/components/leads/crm/project-editor";
 import { ProjectList } from "@/components/leads/crm/project-list";
 import { actionSize } from "@/components/leads/crm/styles";
-import { Button, ButtonLink } from "@/components/ui/button";
-import { Field } from "@/components/ui/field";
+import { ButtonLink } from "@/components/ui/button";
+import { LiveFilterBar } from "@/components/ui/live-filter-bar";
 import { HeaderBar, PageHeading } from "@/components/ui/page-header";
 import { argentinaDay } from "@/lib/crm/model";
 import { projectStatuses, projectStatusLabels } from "@/lib/crm/projects/model";
@@ -18,7 +16,7 @@ export const metadata = { title: "Proyectos" };
 const projectsPath = "/leads/proyectos";
 const first = (value: string | string[] | undefined) => Array.isArray(value) ? value[0] : value;
 
-function projectsHref(filters: { cliente?: string; estado?: string; responsable?: string }, page = 1) {
+function projectsHref(filters: { cliente?: string; estado?: string; responsable?: string; q?: string }, page = 1) {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {
     if (value) params.set(key, value);
@@ -60,15 +58,16 @@ export default async function ProjectsPage({ searchParams }: PageProps<"/leads/p
   const status = projectStatuses.find((item) => item === first(params.estado));
   const person = first(params.responsable);
   const assignee = person === "sin-responsable" ? person : people.find(({ id }) => id === person)?.id;
+  const text = first(params.q)?.trim().slice(0, 80) ?? "";
   const parsedPage = Number(first(params.pagina));
   const page = parsedPage > 0 && Number.isSafeInteger(parsedPage) && Number.isSafeInteger(parsedPage * PROJECT_PAGE_SIZE)
     ? parsedPage : 1;
-  const scope = { cliente: clientId, responsable: assignee };
+  const scope = { cliente: clientId, responsable: assignee, q: text };
   const filters = { ...scope, estado: status };
-  const { ready, count, projects } = await listProjectPage({ clientId, status, assignee, page });
+  const { ready, count, projects } = await listProjectPage({ clientId, status, assignee, page, text });
   const pages = Math.max(1, Math.ceil(count / PROJECT_PAGE_SIZE));
   if (ready && page > pages) redirect(projectsHref(filters));
-  const hasFilters = Boolean(clientId || status || assignee);
+  const hasFilters = Boolean(clientId || status || assignee || text);
   return (
     <>
       <HeaderBar breadcrumb="Gestor de Leads / Proyectos" />
@@ -97,22 +96,14 @@ export default async function ProjectsPage({ searchParams }: PageProps<"/leads/p
                   );
                 })}
               </nav>
-              <Form key={projectsHref(filters)} action={projectsPath} scroll={false} className="grid grid-cols-2 items-end gap-2.5 sm:flex sm:flex-wrap">
-                {status ? <input type="hidden" name="estado" value={status} /> : null}
-                <Field label="Cliente" htmlFor="projects-client" className="min-w-0">
-                  <CrmPicker id="projects-client" label="Cliente" name="cliente" initial={clientId ?? ""}
-                    options={[{ value: "", label: "Todos" }, ...clients]} />
-                </Field>
-                <Field label="Responsable" htmlFor="projects-person" className="min-w-0">
-                  <CrmPicker id="projects-person" label="Responsable" name="responsable" initial={assignee ?? ""}
-                    options={[{ value: "", label: "Todos" }, { value: "sin-responsable", label: "Sin responsable" },
-                      ...people.map(({ id, label }) => ({ value: id, label: id === userId ? "Mis proyectos" : label }))]} />
-                </Field>
-                <div className="col-span-2 flex flex-wrap gap-2">
-                  <Button className={actionSize} type="submit">Filtrar</Button>
-                  {hasFilters ? <ButtonLink href={projectsPath} variant="ghost" className={actionSize}>Limpiar filtros</ButtonLink> : null}
-                </div>
-              </Form>
+              <LiveFilterBar action={projectsPath} fixed={status ? { estado: status } : undefined} fields={[
+                { name: "q", label: "Buscar proyecto", kind: "search", value: text, maxLength: 80 },
+                { name: "cliente", label: "Cliente", value: clientId ?? "", options: [{ value: "", label: "Todos" }, ...clients] },
+                { name: "responsable", label: "Responsable", value: assignee ?? "", options: [
+                  { value: "", label: "Todos" }, { value: "sin-responsable", label: "Sin responsable" },
+                  ...people.map(({ id, label }) => ({ value: id, label: id === userId ? "Mis proyectos" : label })),
+                ] },
+              ]} />
             </search>
             <ProjectList projects={projects} people={people} empty={hasFilters ? "No hay proyectos con estos filtros." : "Todavía no hay proyectos. Creá el primero para organizar sus entregas."} />
             {pages > 1 ? (
