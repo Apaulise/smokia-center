@@ -74,6 +74,7 @@ async function findConversation(
 }
 
 type ConversationSeed = {
+  contactId?: string;
   zernioConversationId: string;
   participantExternalId: string | null;
   participantHandle: string | null;
@@ -102,6 +103,7 @@ async function ensureConversation(
     channel_account_id: account.id,
     channel: account.channel,
     zernio_conversation_id: seed.zernioConversationId,
+    ...(seed.contactId ? { zernio_contact_id: seed.contactId } : {}),
     participant_external_id: seed.participantExternalId,
     participant_handle: seed.participantHandle,
     participant_name: seed.participantName,
@@ -148,6 +150,7 @@ async function ingestMessage(
   conversation: NormalizedConversation,
 ): Promise<IngestResult> {
   const ensured = await ensureConversation(db, account, {
+    contactId: conversation.contactId,
     zernioConversationId: conversation.zernioConversationId,
     participantExternalId: conversation.participantExternalId,
     participantHandle: conversation.participantHandle,
@@ -189,6 +192,7 @@ async function ingestMessage(
   }
 
   // Datos del participante que llegaron después (el primer evento puede traer menos).
+  if (conversation.contactId && !current.zernio_contact_id) patch.zernio_contact_id = conversation.contactId;
   if (conversation.participantName && conversation.participantName !== current.participant_name) {
     patch.participant_name = conversation.participantName;
   }

@@ -26,7 +26,7 @@ import { after, NextResponse, type NextRequest } from "next/server";
 import { asChats, type ChatChannel } from "@/lib/chats/db";
 import { runChatAssistant } from "@/lib/chats/assistant";
 import { ingestWebhookEvent, type AccountContext } from "@/lib/chats/ingest";
-import { applyContactTagEvent, recordWorkflowRun } from "@/lib/chats/tags";
+import { applyContactTagEvent, recordWorkflowRun, syncWorkflowTags } from "@/lib/chats/tags";
 import { extractAccountId, isAccountlessEvent, parseWebhookEvent, verifySignature } from "@/lib/chats/webhook";
 import { decrypt } from "@/lib/crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -52,6 +52,7 @@ export async function POST(request: NextRequest) {
   const zernioAccountId = extractAccountId(rawBody);
 
   let account: AccountContext | null = null;
+  let accountKey: string | undefined;
   /** Para los eventos sin cuenta: las cuentas cuyo secreto validó la firma, con su API key cifrada. */
   let signedBy: Array<{ context: AccountContext; apiKeyEncrypted: string }> = [];
 
@@ -66,13 +67,14 @@ export async function POST(request: NextRequest) {
 
       const { data: secretRow } = await db
         .from("channel_secrets")
-        .select("webhook_secret_encrypted")
+        .select("webhook_secret_encrypted, api_key_encrypted")
         .eq("channel_account_id", data.id)
         .eq("owner_id", data.owner_id)
         .maybeSingle();
       if (!secretRow) return unauthorized();
 
       if (!verifySignature(rawBody, signature, decrypt(secretRow.webhook_secret_encrypted))) return unauthorized();
+      accountKey = secretRow.api_key_encrypted;
 
       account = {
         id: data.id,
@@ -144,29 +146,21 @@ export async function POST(request: NextRequest) {
     // Con cuenta en el body también sirve (por si Zernio la agrega): se usa esa y su secreto.
     const contexts = account ? [account] : signedBy.map((entry) => entry.context);
     if (contexts.length === 0) return unauthorized();
+    const encrypted = accountKey ?? signedBy.find(entry => entry.apiKeyEncrypted)?.apiKeyEncrypted;
     let result;
-    if (event.kind === "contact_tags") {
-      let apiKey: string | null = null;
-      try {
-        if (account) {
-          const { data } = await db
-            .from("channel_secrets")
-            .select("api_key_encrypted")
-            .eq("channel_account_id", account.id)
-            .eq("owner_id", account.ownerId)
-            .maybeSingle();
-          apiKey = data ? decrypt(data.api_key_encrypted) : null;
-        } else {
-          const encrypted = signedBy.find((entry) => entry.apiKeyEncrypted)?.apiKeyEncrypted;
-          apiKey = encrypted ? decrypt(encrypted) : null;
-        }
-      } catch {
-        apiKey = null;
+    try {
+      if (event.kind === "contact_tags") {
+        result = await applyContactTagEvent(db, contexts, decrypt(encrypted ?? ""), event.contactId);
+      } else {
+        // El registro de atribución puede ser un no-op para un flujo externo.
+        const [run, tags] = await Promise.all([
+          recordWorkflowRun(db, contexts, event),
+          event.status === "running" ? null : syncWorkflowTags(db, contexts, decrypt(encrypted ?? ""), event),
+        ]);
+        result = !run.ok ? run : tags && !tags.ok ? tags : { ok: true as const, changed: run.changed || !!tags?.changed };
       }
-      if (!apiKey) return NextResponse.json({ error: "No se pudo leer la API key." }, { status: 500 });
-      result = await applyContactTagEvent(db, contexts, apiKey, event.contactId);
-    } else {
-      result = await recordWorkflowRun(db, contexts, event);
+    } catch {
+      return NextResponse.json({ error: "No se pudo sincronizar el evento." }, { status: 503 });
     }
     if (!result.ok) {
       console.error("zernio webhook: no se pudo procesar", event.kind, result.error);
@@ -201,6 +195,16 @@ export async function POST(request: NextRequest) {
   if (event.kind === "message" && result.conversationId && account.channel === "INSTAGRAM") {
     const scope = { id: result.conversationId, ownerId: account.ownerId, accountId: account.id };
     after(async () => {
+      // El mensaje puede llegar después del evento del flujo, cuando aún no existía el hilo.
+      if (event.conversation.contactId && accountKey && account &&
+        (event.message.origin === "AUTOMATIZACION" || event.message.direction === "IN")) {
+        try {
+          const synced = await applyContactTagEvent(db, [account], decrypt(accountKey), event.conversation.contactId);
+          if (!synced.ok) console.warn("zernio: etiquetas pendientes de conciliación");
+        } catch {
+          console.warn("zernio: no se pudieron consultar etiquetas");
+        }
+      }
       await runChatAssistant(db, scope).catch(() => undefined);
     });
   }

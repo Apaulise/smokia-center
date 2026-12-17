@@ -7,6 +7,7 @@ import { TagChip } from "@/components/leads/chats/tag-chip";
 import { Button } from "@/components/ui/button";
 import { analyzeChatFollowUp } from "@/lib/chats/assistant-actions";
 import { currentAssistant, type AssistantResult } from "@/lib/chats/attention";
+import { proposesMeeting } from "@/lib/chats/pilot";
 import { describeTag } from "@/lib/chats/tag-view";
 
 const date = new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Argentina/Buenos_Aires" });
@@ -18,6 +19,8 @@ export type AssistantPanelState = {
   review: AssistantResult | null;
   now: number;
   standardWindowOpen: boolean;
+  manual: boolean;
+  noAgenda: boolean;
 };
 
 export function AssistantPanel({
@@ -34,7 +37,8 @@ export function AssistantPanel({
   const review = currentAssistant(local, state.lastMessageAt) ?? currentAssistant(state.review, state.lastMessageAt);
   const nextAt = review?.follow_up_at ? Date.parse(review.follow_up_at) : null;
   const due = nextAt !== null && nextAt <= state.now;
-  const canDraft = Boolean(review?.draft) && state.standardWindowOpen;
+  const blocked = state.manual || (state.noAgenda && proposesMeeting(review?.draft ?? ""));
+  const canDraft = Boolean(review?.draft) && state.standardWindowOpen && !blocked;
 
   function analyze() {
     setError("");
@@ -55,7 +59,7 @@ export function AssistantPanel({
       <summary className="flex min-h-9 cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1.5 text-xs text-lm-ink focus-visible:lm-focus [&::-webkit-details-marker]:hidden">
         <Sparkles aria-hidden className="size-3.5 text-lm-signal-text" />
         <span className="font-semibold">Asistente de seguimiento</span>
-        {review?.decision ? (
+        {blocked ? <span className="text-lm-signal-text">Revisar el chat</span> : review?.decision ? (
           <span className={due ? "text-lm-signal-text" : "text-lm-ink-2"}>
             {due ? (state.standardWindowOpen ? "Retomar hoy" : "Seguimiento · envío no disponible") : actions[review.decision]}
           </span>
@@ -63,7 +67,9 @@ export function AssistantPanel({
         <span aria-hidden className="ml-auto text-lm-ink-3 group-open:rotate-180">⌄</span>
       </summary>
       <div className="grid max-h-[36dvh] gap-2 overflow-y-auto overscroll-contain border-t border-lm-line px-2.5 py-2.5">
-        {review ? (
+        {blocked ? (
+          <p className="text-sm text-lm-ink-2">El equipo puede responder por texto. Se ocultaron las sugerencias automáticas para este turno.</p>
+        ) : review ? (
           <>
             {review.reason ? <p className="text-sm text-lm-ink-2 wrap-anywhere">{review.reason}</p> : null}
             {nextAt !== null ? <p className="text-xs text-lm-ink-2">Recordatorio sugerido · {date.format(nextAt)}</p> : null}

@@ -400,17 +400,17 @@ const contactSchema = z.looseObject({
   id: z.string().optional(),
   _id: z.string().optional(),
   name: z.string().nullish(),
-  tags: z.array(z.string()).nullish(),
+  tags: z.array(z.string()),
   platform: z.string().nullish(),
   platformIdentifier: z.string().nullish(),
 });
 
 export type ZernioContact = { id: string; tags: string[]; platformIdentifier: string | null; name: string | null };
 
-function toContact(raw: z.infer<typeof contactSchema>): ZernioContact | null {
+function toContact(raw: z.infer<typeof contactSchema>): ZernioContact {
   const id = raw.id ?? raw._id;
-  if (!id) return null;
-  return { id, tags: raw.tags ?? [], platformIdentifier: raw.platformIdentifier ?? null, name: raw.name ?? null };
+  if (!id) throw new ZernioError(502, "Contacto sin identificador.", "unexpected_shape");
+  return { id, tags: raw.tags, platformIdentifier: raw.platformIdentifier ?? null, name: raw.name ?? null };
 }
 
 const contactsListSchema = z.looseObject({
@@ -427,9 +427,26 @@ export async function listContacts(
   });
   const parsed = parse(contactsListSchema, json, "los contactos");
   return {
-    contacts: parsed.contacts.map(toContact).filter((contact): contact is ZernioContact => contact !== null),
-    hasMore: parsed.pagination?.hasMore === true,
+    contacts: parsed.contacts.map(toContact),
+    hasMore: parsed.pagination?.hasMore ?? (parsed.pagination?.total !== undefined
+      ? (params.skip ?? 0) + parsed.contacts.length < parsed.pagination.total
+      : parsed.contacts.length === (params.limit ?? 100)),
   };
+}
+
+/** También se usa al editar un contacto antiguo desde el panel. */
+export async function* contactPages(apiKey: string, accountId: string, platform: string) {
+  const seen = new Set<string>();
+  let skip = 0;
+  for (;;) {
+    const { contacts, hasMore } = await listContacts(apiKey, { accountId, platform, limit: 100, skip });
+    const fresh = contacts.filter(contact => !seen.has(contact.id));
+    if (!fresh.length && (hasMore || contacts.length)) throw new Error("La página de Zernio no avanzó.");
+    for (const contact of fresh) seen.add(contact.id);
+    yield fresh;
+    if (!hasMore) return;
+    skip += contacts.length;
+  }
 }
 
 const contactEnvelopeSchema = z.union([z.looseObject({ contact: contactSchema }), contactSchema]);
@@ -437,9 +454,7 @@ const contactEnvelopeSchema = z.union([z.looseObject({ contact: contactSchema })
 function unwrapContact(json: unknown, what: string): ZernioContact {
   const parsed = parse(contactEnvelopeSchema, json, what);
   const raw = "contact" in parsed && parsed.contact && typeof parsed.contact === "object" ? (parsed.contact as z.infer<typeof contactSchema>) : (parsed as z.infer<typeof contactSchema>);
-  const contact = toContact(raw);
-  if (!contact) throw new ZernioError(502, `Zernio devolvió ${what} sin id.`, "unexpected_shape");
-  return contact;
+  return toContact(raw);
 }
 
 export async function getContact(apiKey: string, contactId: string): Promise<ZernioContact> {

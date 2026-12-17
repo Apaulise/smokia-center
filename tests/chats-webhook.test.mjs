@@ -46,6 +46,11 @@ function messageEvent(overrides = {}) {
   };
 }
 
+test("conserva contactId para sincronizar etiquetas aunque el flujo llegue primero", () => {
+  const ev = parseWebhookEvent(messageEvent({ conversation: { contactId: "contact-123" } }));
+  assert.equal(ev.conversation.contactId, "contact-123");
+});
+
 test("la firma es el HMAC-SHA256 hex del body crudo", () => {
   const raw = JSON.stringify(messageEvent());
   const signature = signBody(raw, SECRET);

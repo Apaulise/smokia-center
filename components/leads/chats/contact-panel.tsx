@@ -182,10 +182,11 @@ export function ContactPanel({
               {stage === "TOFU" ? "Llegó por contenido de alcance" : stage === "MOFU" ? "Ya mostró interés" : "Calificado para vender"}
             </div>
           ) : null}
-          {/* Las cuatro predefinidas: un toque la pone, otro la saca. */}
+          {/* Las predefinidas: un toque la pone, otro la saca. */}
           <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Etiquetas predefinidas">
             {PRESET_TAGS.map((preset) => {
-              const applied = tags.includes(preset.tag);
+              const matching = tags.filter(tag => presetOf(tag)?.tag === preset.tag);
+              const applied = matching.length > 0;
               return (
                 <button
                   key={preset.tag}
@@ -193,7 +194,7 @@ export function ContactPanel({
                   aria-pressed={applied}
                   title={preset.hint}
                   disabled={!extrasReady || tagPending}
-                  onClick={() => (applied ? changeTags([], [preset.tag]) : changeTags([preset.tag], []))}
+                  onClick={() => (applied ? changeTags([], matching) : changeTags([preset.tag], []))}
                   className={cn(
                     "inline-flex min-h-11 items-center gap-2 rounded-lm-sm border px-2.5 font-lm-sans text-[13px] transition-colors duration-150 ease-out active:bg-lm-ink/10 focus-visible:lm-focus disabled:opacity-55 xl:min-h-8 xl:text-[12.5px]",
                     applied ? cn(TAG_TONE[preset.color], "font-medium") : "border-lm-line text-lm-ink-2 hover:border-lm-line-strong hover:text-lm-ink",

@@ -30,7 +30,8 @@ import {
   sendMessage,
   updateWebhookEvents,
 } from "@/lib/chats/zernio";
-import { syncContactTags } from "@/lib/chats/tags";
+import { readTagHealth, reconcileTags } from "@/lib/chats/tag-health";
+import type { TagSyncResult } from "@/lib/chats/tags";
 import { decrypt, encrypt } from "@/lib/crypto";
 import type { Json } from "@/lib/supabase/database.types";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -297,13 +298,14 @@ export async function syncAccountNow(accountId: string): Promise<ChatActionResul
   }
 
   // §1.26: etiquetas de los contactos y, si la conexión es vieja, los eventos nuevos del webhook.
-  const tags = await syncContactTags(chats, context, apiKey);
+  const tags = await reconcileTags(chats, context, apiKey);
   const webhookNote = await refreshWebhookEvents(chats, account.id, apiKey);
   revalidateChats();
   const notes = [`Listo: ${syncSummary(result)}.`];
   notes.push(tags.error ? `Etiquetas: ${tags.error}` : `Etiquetas actualizadas en ${tags.updated} conversaciones.`);
   if (webhookNote) notes.push(webhookNote);
-  return { ok: true, message: notes.join(" ") };
+  if (tags.unresolved) notes.push(`Hay ${tags.unresolved} diferencias de etiquetas pendientes.`);
+  return { ok: !tags.error && !tags.unresolved, message: notes.join(" ") };
 }
 
 export async function checkAccountHealthNow(accountId: string): Promise<ChatActionResult> {
@@ -698,10 +700,11 @@ export async function createLeadFromConversation(conversationId: string): Promis
 
 const scopeSchema = z.enum(["activas", "archivadas"]);
 
-export async function loadConversationList(scope: ConversationScope, search?: string): Promise<InboxList> {
+export async function loadConversationList(scope: ConversationScope, version?: string): Promise<InboxList | "unchanged"> {
   await requireUser();
   const parsedScope = scopeSchema.safeParse(scope);
-  return listConversations(parsedScope.success ? parsedScope.data : "activas", typeof search === "string" ? search.slice(0, 60) : undefined);
+  const list = await listConversations(parsedScope.success ? parsedScope.data : "activas");
+  return !list.incomplete && version && list.version === version ? "unchanged" : list;
 }
 
 export async function loadOlderMessages(conversationId: string, before: string): Promise<{ messages: ChatMessageView[]; hasOlder: boolean }> {
@@ -722,26 +725,24 @@ export async function loadOlderMessages(conversationId: string, before: string):
 
 const POLL_MAX_FETCHES = 15;
 
-// Las etiquetas (listar contactos de Zernio, hasta 10 páginas) son más pesadas
-// que los mensajes: se piden a lo sumo una vez por minuto por cuenta. El mapa
-// vive en la instancia del servidor; si otra instancia lo repite no pasa nada,
-// la sincronización es idempotente.
-const TAG_SYNC_EVERY_MS = 60_000;
-const lastTagSync = new Map<string, number>();
+// El webhook atiende cada cambio. El barrido de respaldo corre fuera del sondeo de DMs.
+const TAG_SYNC_EVERY_MS = 5 * 60_000;
+const syncingTags = new Set<string>();
 // El webhook se actualiza una vez por cuenta y por instancia: así las conexiones
 // hechas antes de §1.26 reciben los eventos de etiquetas sin apretar "Sincronizar".
 const webhookRefreshed = new Set<string>();
 
-export async function pollInboxNow(): Promise<{ ok: boolean }> {
+export async function pollInboxNow(): Promise<{ ok: boolean; health?: TagSyncResult[] }> {
   const user = await requireUser();
   const chats = asChats(await createClient());
   // RLS: sólo las cuentas propias y las que el socio compartió.
-  const { data: accounts } = await chats
+  const { data: accounts, error } = await chats
     .from("channel_accounts")
     .select("id, owner_id, team_id, channel, zernio_account_id, status")
     .eq("channel", "INSTAGRAM")
     .eq("status", "ACTIVA");
-  if (!accounts || accounts.length === 0) return { ok: true };
+  if (error) return { ok: false };
+  if (!accounts.length) return { ok: true };
 
   // La cuenta puede ser propia o estar compartida por un socio. El cliente
   // normal ya hizo esa autorización mediante RLS arriba, pero la ingesta de
@@ -760,16 +761,32 @@ export async function pollInboxNow(): Promise<{ ok: boolean }> {
   }
 
   let ok = true;
+  const health: TagSyncResult[] = [];
   for (const account of accounts) {
     try {
       const apiKey = await readApiKey(chats, account.id);
-      if (!apiKey) continue;
+      if (!apiKey) {
+        ok = false;
+        continue;
+      }
       const writer = account.owner_id === user.id ? chats : admin;
       if (!writer) {
         ok = false;
         continue;
       }
       const context = contextOf(account);
+      const report = await readTagHealth(writer, context);
+      if (report) health.push(report);
+      if ((!report || Date.now() - Date.parse(report.checkedAt) >= TAG_SYNC_EVERY_MS) && !syncingTags.has(account.id)) {
+        syncingTags.add(account.id);
+        after(async () => {
+          try {
+            await reconcileTags(writer, context, apiKey);
+          } finally {
+            syncingTags.delete(account.id);
+          }
+        });
+      }
       const result = await syncChannelAccount(writer, context, apiKey, { maxFetches: POLL_MAX_FETCHES });
       if (result.error) {
         ok = false;
@@ -779,14 +796,9 @@ export async function pollInboxNow(): Promise<{ ok: boolean }> {
         webhookRefreshed.add(account.id);
         await refreshWebhookEvents(chats, account.id, apiKey);
       }
-      const last = lastTagSync.get(account.id) ?? 0;
-      if (Date.now() - last >= TAG_SYNC_EVERY_MS) {
-        lastTagSync.set(account.id, Date.now());
-        await syncContactTags(writer, context, apiKey);
-      }
     } catch {
       ok = false;
     }
   }
-  return { ok };
+  return { ok, health };
 }

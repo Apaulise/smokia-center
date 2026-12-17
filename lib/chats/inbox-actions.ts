@@ -25,7 +25,7 @@ import {
   type QuickReplyView,
 } from "@/lib/chats/quick-replies";
 import { normalizeTag } from "@/lib/chats/tag-view";
-import { describeZernioError, getContact, listContacts, setContactTags } from "@/lib/chats/zernio";
+import { describeZernioError, getContact, contactPages, setContactTags } from "@/lib/chats/zernio";
 import { decrypt } from "@/lib/crypto";
 import { updateLeadPlanning } from "@/lib/leads/contact";
 import { createClient, requireUser } from "@/lib/supabase/server";
@@ -343,11 +343,9 @@ async function resolveContactId(
 ): Promise<string | null> {
   if (conversation.zernio_contact_id) return conversation.zernio_contact_id;
   if (!conversation.participant_external_id) return null;
-  for (let page = 0; page < 10; page += 1) {
-    const { contacts, hasMore } = await listContacts(apiKey, { accountId: account.zernio_account_id, platform: account.channel.toLowerCase(), limit: 100, skip: page * 100 });
+  for await (const contacts of contactPages(apiKey, account.zernio_account_id, account.channel.toLowerCase())) {
     const found = contacts.find((contact) => contact.platformIdentifier === conversation.participant_external_id);
     if (found) return found.id;
-    if (!hasMore) break;
   }
   return null;
 }
@@ -405,7 +403,8 @@ export async function refreshConversationTags(conversationId: string): Promise<I
     const contactId = await resolveContactId(found.apiKey, found.account, found.conversation);
     if (!contactId) return { ok: false, message: "Zernio todavía no tiene el contacto de esta persona." };
     const { tags } = await getContact(found.apiKey, contactId);
-    await chats.from("conversations").update({ zernio_contact_id: contactId, tags, tags_synced_at: new Date().toISOString() }).eq("id", conversationId);
+    const { error } = await chats.from("conversations").update({ zernio_contact_id: contactId, tags, tags_synced_at: new Date().toISOString() }).eq("id", conversationId);
+    if (error) return { ok: false, message: "No se pudieron actualizar las etiquetas." };
     return { ok: true, message: "Etiquetas al día.", tags };
   } catch (error) {
     return { ok: false, message: describeZernioError(error) };

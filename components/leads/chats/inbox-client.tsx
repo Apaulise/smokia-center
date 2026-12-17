@@ -131,12 +131,15 @@ export function InboxClient({
 }) {
   const [activeItems, setActiveItems] = useState<ConversationListItem[]>(() => (initialFilter === "archivadas" ? [] : initial.items));
   const [archivedItems, setArchivedItems] = useState<ConversationListItem[] | null>(() => (initialFilter === "archivadas" ? initial.items : null));
-  const [capped, setCapped] = useState(initial.capped);
+  const [listErrors, setListErrors] = useState<Partial<Record<ConversationScope, boolean>>>({
+    [initialFilter === "archivadas" ? "archivadas" : "activas"]: initial.incomplete,
+  });
+  const [sync, setSync] = useState<Awaited<ReturnType<typeof pollInboxNow>> | null>(null);
   const [extrasReady, setExtrasReady] = useState(initial.extrasReady);
   const [filter, setFilter] = useState<ConversationFilter>(initialFilter);
   const [search, setSearch] = useState(initialSearch);
   const deferredSearch = useDeferredValue(search);
-  const [serverResults, setServerResults] = useState<ConversationListItem[] | null>(null);
+
   const [tag, setTag] = useState<string | null>(initialTag);
   const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId);
   const [threads, setThreads] = useState<Record<string, ThreadState>>(() => (initialDetail ? { [initialDetail.conversation.id]: mergeThread(undefined, initialDetail) } : {}));
@@ -218,11 +221,15 @@ export function InboxClient({
   }, []);
 
   /** Cambia una conversación en las dos listas y en su hilo, si está en memoria. */
+  const versions = useRef<Partial<Record<ConversationScope, string>>>({
+    [initialFilter === "archivadas" ? "archivadas" : "activas"]: initial.incomplete ? undefined : initial.version,
+  });
   const patchConversation = useCallback((id: string, patch: Partial<ConversationListItem>) => {
+    versions.current = {};
     const apply = (items: ConversationListItem[]) => items.map((item) => (item.id === id ? { ...item, ...patch } : item));
     setActiveItems(apply);
     setArchivedItems((items) => (items ? apply(items) : items));
-    setServerResults((items) => (items ? apply(items) : items));
+
     setThreads((current) => {
       const thread = current[id];
       if (!thread) return current;
@@ -234,13 +241,17 @@ export function InboxClient({
   const reloadList = useCallback(
     (targetScope: ConversationScope = scope) => {
       startListLoading(async () => {
-        const result = await loadConversationList(targetScope);
+        const result = await loadConversationList(targetScope, versions.current[targetScope]).catch(() => null);
+        if (result === "unchanged") {
+          setListErrors(old => old[targetScope] ? { ...old, [targetScope]: false } : old);
+          return;
+        }
+        setListErrors(old => ({ ...old, [targetScope]: !result || result.incomplete }));
+        if (!result || result.incomplete) return;
+        versions.current[targetScope] = result.version;
         setExtrasReady(result.extrasReady);
         if (targetScope === "archivadas") setArchivedItems(result.items);
-        else {
-          setActiveItems(result.items);
-          setCapped(result.capped);
-        }
+        else setActiveItems(result.items);
       });
     },
     [scope],
@@ -370,30 +381,8 @@ export function InboxClient({
     return () => clearTimeout(timer);
   }, [deferredSearch, selectedId, filter, tag]);
 
-  // Si la bandeja tiene más de lo que se cargó, la búsqueda también se le pide al servidor.
-  useEffect(() => {
-    const term = deferredSearch.trim();
-    if (!capped || term.length < 2) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setServerResults(null);
-      return;
-    }
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      void loadConversationList(scope, term).then((result) => {
-        if (!cancelled) setServerResults(result.items);
-      });
-    }, 250);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [deferredSearch, capped, scope]);
-
-  const visible = useMemo(() => {
-    const source = serverResults ?? scopeItems;
-    return filterItems(source, { filter, search: serverResults ? "" : deferredSearch, tag }, now);
-  }, [serverResults, scopeItems, filter, deferredSearch, tag, now]);
+  const visible = useMemo(() => filterItems(scopeItems, { filter, search: deferredSearch, tag }, now),
+    [scopeItems, filter, deferredSearch, tag, now]);
 
   const counts = useMemo(() => filterCounts(activeItems, now), [activeItems, now]);
   const tags = useMemo(() => filterTags(tagsInUse(scopeItems)), [scopeItems]);
@@ -410,7 +399,7 @@ export function InboxClient({
   const scheduleResync = useCallback(() => {
     if (resyncTimer.current) clearTimeout(resyncTimer.current);
     resyncTimer.current = setTimeout(() => {
-      void pollInboxNow().finally(() => {
+      void pollInboxNow().then(setSync, () => setSync({ ok: false })).finally(() => {
         reloadList("activas");
         if (archivedItems !== null) reloadList("archivadas");
         if (selectedId) void fetchThread(selectedId);
@@ -426,6 +415,7 @@ export function InboxClient({
 
   useInboxRealtime({
     onConversation(row) {
+      versions.current = {};
       const id = typeof row.id === "string" ? row.id : null;
       if (!id) return;
       let unknown = false;
@@ -509,7 +499,6 @@ export function InboxClient({
     }
     const apply = (items: ConversationListItem[]) => sortItems(items.map(confirmedConversation));
     setActiveItems(apply);
-    setServerResults((items) => items ? apply(items) : items);
   }
 
   function optimistic(conversationId: string, clientId: string, body: string | null, attachments: ChatMessageView["attachments"]): ThreadMessage {
@@ -727,7 +716,12 @@ export function InboxClient({
 
   const thread = selectedId ? threads[selectedId] : undefined;
   const selectedItem = selectedId ? (thread?.detail.conversation ?? activeItems.find((item) => item.id === selectedId) ?? archivedItems?.find((item) => item.id === selectedId)) : undefined;
-  const panelConversation = thread ? (activeItems.find((item) => item.id === selectedId) ?? archivedItems?.find((item) => item.id === selectedId) ?? thread.detail.conversation) : undefined;
+  const listed = activeItems.find(item => item.id === selectedId) ?? archivedItems?.find(item => item.id === selectedId);
+  const panelConversation = thread && {
+    ...thread.detail.conversation,
+    ...(listed && { tags: listed.tags, follow_up_at: listed.follow_up_at, follow_up_note: listed.follow_up_note,
+      source_automation_id: listed.source_automation_id, lead_id: listed.lead_id, lead_name: listed.lead_name, lead_status: listed.lead_status }),
+  };
   const showPanel = Boolean(thread && panelOpen);
 
   const emptyHint = search
@@ -771,6 +765,9 @@ export function InboxClient({
       <aside className={cn("min-h-0 min-w-0 lg:border-r lg:border-lm-line", selectedId ? "hidden lg:block" : "")}>
         <ConversationList
           items={visible}
+          health={sync?.health}
+          syncError={sync?.ok === false}
+          listError={Boolean(listErrors[scope])}
           selectedId={selectedId}
           onSelect={(id) => select(id)}
           onPrefetch={prefetch}

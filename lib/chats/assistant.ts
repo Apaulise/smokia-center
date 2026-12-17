@@ -2,6 +2,7 @@ import "server-only";
 
 import { reviewInstagramChat } from "@/lib/chats/assistant-review";
 import { sameMessageDate, suggestedFollowUpAt } from "@/lib/chats/attention";
+import { applyRoutingSignals, pilotMeetingOpportunity, prioritizedSignals } from "@/lib/chats/pilot";
 import type { ChatsClient } from "@/lib/chats/db";
 import { decrypt } from "@/lib/crypto";
 import { HUAWEI_MAAS_KEY_SETTING } from "@/lib/settings/constants";
@@ -41,17 +42,21 @@ export async function runChatAssistant(
     const history = descending.slice().reverse().map(({ direction, origin, body }) => ({
       direction, origin, text: body?.slice(0, 650) ?? "[mensaje sin texto]",
     }));
-    const result = await reviewInstagramChat(apiKey, {
-      etiquetasVigentes: (conversation.tags ?? []).slice(0, 20),
+    const proposal = await reviewInstagramChat(apiKey, {
+      etiquetasVigentes: prioritizedSignals(conversation.tags),
       notaInterna: conversation.follow_up_note?.slice(0, 280) ?? null,
       mensajes: history,
     });
+    const result = applyRoutingSignals({
+      ...proposal, meetingEvidence: pilotMeetingOpportunity(proposal, newest),
+    }, conversation.tags);
     const followAt = result.decision === "follow_up" && newest.direction === "OUT"
       ? suggestedFollowUpAt(source, conversation.last_inbound_at)
       : null;
-    const decision = result.decision === "reply" && newest.direction !== "IN"
+    const decision = result.decision === "review" || result.decision === "reply" && newest.direction !== "IN"
       || result.decision === "follow_up" && !followAt ? "wait" : result.decision;
-    const tags: string[] = [...new Set(result.tags)];
+    // Las señales operativas siguen en conversations.tags. La revisión guarda sólo categorías comerciales.
+    const tags = result.tags.filter(tag => ["curioso", "negocio", "agenda"].includes(tag));
     if (tags.includes("negocio") || tags.includes("agenda")) {
       const curious = tags.indexOf("curioso");
       if (curious >= 0) tags.splice(curious, 1);

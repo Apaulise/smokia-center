@@ -10,7 +10,7 @@ export function handoffReason(delivery: PilotDelivery, meetingEvidence: string |
 export type AttentionKind = NonNullable<ReturnType<typeof handoffReason>>;
 export const attentionFilters = ["pendientes", "sin-responsable", "mios", "resueltos"] as const;
 export type AttentionFilter = typeof attentionFilters[number];
-export const attentionTags = ["negocio", "agenda", "curioso", "seguimiento"] as const;
+export const attentionTags = ["negocio", "agenda", "curioso", "seguimiento", "intervenir", "no_agenda"] as const;
 export type AttentionTag = typeof attentionTags[number];
 export type AttentionChange = "take" | "release" | "resolve";
 

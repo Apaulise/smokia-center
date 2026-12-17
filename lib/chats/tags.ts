@@ -13,126 +13,145 @@
 
 import type { ChatsClient } from "@/lib/chats/db";
 import type { AccountContext, IngestResult } from "@/lib/chats/ingest";
-import { getContact, getContactChannels, listContacts, ZernioError } from "@/lib/chats/zernio";
+import { contactPages, getContact, getContactChannels, ZernioError } from "@/lib/chats/zernio";
+import { readById } from "@/lib/chats/pages";
 
-const CONTACT_PAGES = 10;
-const PAGE_SIZE = 100;
-
-function sameTags(a: string[] | null | undefined, b: string[]): boolean {
-  const left = [...new Set(a ?? [])].sort();
-  const right = [...new Set(b)].sort();
-  return left.length === right.length && left.every((tag, index) => tag === right[index]);
+function sameTags(a: string[], b: string[]) {
+  const left = new Set(a);
+  return left.size === new Set(b).size && b.every(tag => left.has(tag));
 }
 
-export type TagSyncResult = { updated: number; error: string | null };
+export type TagSyncResult = {
+  checkedAt: string;
+  conversations: number;
+  contacts: number;
+  matched: number;
+  updated: number;
+  unresolved: number;
+  error: string | null;
+};
 
-/**
- * Recorre los contactos de la cuenta y deja en cada conversación su contacto y
- * sus etiquetas. Es la red de seguridad del webhook (y lo que llena las
- * etiquetas la primera vez): cruza por `platformIdentifier` = `participant_external_id`.
- */
+const columns = "id, channel_account_id, participant_external_id, zernio_contact_id, tags, tags_synced_at";
+type Ref = Pick<import("@/lib/chats/db").ConversationRow,
+  "id" | "channel_account_id" | "participant_external_id" | "zernio_contact_id" | "tags" | "tags_synced_at">;
+
+async function saveTags(db: ChatsClient, ownerId: string, row: Ref, contactId: string, tags: string[]) {
+  // No pisar una edición manual o un webhook que ganó la carrera al barrido.
+  const write = db.from("conversations")
+    .update({ zernio_contact_id: contactId, tags, tags_synced_at: new Date().toISOString() })
+    .eq("id", row.id).eq("owner_id", ownerId).eq("channel_account_id", row.channel_account_id);
+  const guarded = row.tags_synced_at ? write.eq("tags_synced_at", row.tags_synced_at) : write.is("tags_synced_at", null);
+  const { data, error } = await guarded.select("id").maybeSingle();
+  return !error && !!data;
+}
+
+/** Revisa todas las páginas de ambas fuentes. Ningún error parcial cuenta como éxito. */
 export async function syncContactTags(db: ChatsClient, account: AccountContext, apiKey: string): Promise<TagSyncResult> {
-  const { data: rows, error } = await db
-    .from("conversations")
-    .select("id, participant_external_id, zernio_contact_id, tags")
-    .eq("owner_id", account.ownerId)
-    .eq("channel_account_id", account.id);
-  if (error) return { updated: 0, error: "No se pudieron leer las conversaciones (¿falta la migración de etiquetas?)." };
-
-  const byParticipant = new Map<string, { id: string; zernio_contact_id: string | null; tags: string[] }>();
-  for (const row of rows ?? []) {
-    if (row.participant_external_id) byParticipant.set(row.participant_external_id, { id: row.id, zernio_contact_id: row.zernio_contact_id, tags: row.tags ?? [] });
-  }
-
-  let updated = 0;
-  const now = new Date().toISOString();
-  for (let page = 0; page < CONTACT_PAGES; page += 1) {
-    let result;
-    try {
-      result = await listContacts(apiKey, { accountId: account.zernioAccountId, platform: account.channel.toLowerCase(), limit: PAGE_SIZE, skip: page * PAGE_SIZE });
-    } catch (caught) {
-      return { updated, error: caught instanceof ZernioError ? caught.message : "No se pudieron leer los contactos de Zernio." };
-    }
-    for (const contact of result.contacts) {
-      if (!contact.platformIdentifier) continue;
-      const row = byParticipant.get(contact.platformIdentifier);
-      if (!row) continue;
-      if (row.zernio_contact_id === contact.id && sameTags(row.tags, contact.tags)) continue;
-      const { error: updateError } = await db
-        .from("conversations")
-        .update({ zernio_contact_id: contact.id, tags: contact.tags, tags_synced_at: now })
-        .eq("id", row.id)
-        .eq("owner_id", account.ownerId);
-      if (!updateError) updated += 1;
-    }
-    if (!result.hasMore) break;
-  }
-  return { updated, error: null };
-}
-
-type ConversationRef = { id: string; channel_account_id: string; tags: string[] };
-
-/** La conversación de un contacto dentro de las cuentas de un owner. */
-async function findByContact(db: ChatsClient, ownerId: string, accountIds: string[], contactId: string, apiKey: string): Promise<ConversationRef[]> {
-  const { data } = await db
-    .from("conversations")
-    .select("id, channel_account_id, tags")
-    .eq("owner_id", ownerId)
-    .in("channel_account_id", accountIds)
-    .eq("zernio_contact_id", contactId);
-  if (data && data.length > 0) return data as ConversationRef[];
-
-  // Primera vez que vemos este contacto: se busca su id de Instagram en sus canales.
-  let identifiers: string[] = [];
+  const report: TagSyncResult = { checkedAt: new Date().toISOString(), conversations: 0, contacts: 0, matched: 0, updated: 0, unresolved: 0, error: null };
   try {
-    identifiers = (await getContactChannels(apiKey, contactId)).map((channel) => channel.platformIdentifier).filter((id): id is string => Boolean(id));
+    const rows = await readById<Ref>(async (cursor, size) => {
+      let query = db.from("conversations").select(columns)
+        .eq("owner_id", account.ownerId).eq("channel_account_id", account.id).order("id").limit(size);
+      if (cursor) query = query.gt("id", cursor);
+      const { data, error } = await query;
+      if (error) throw error;
+      return data;
+    });
+    report.conversations = rows.length;
+    const byId = new Map(rows.filter(row => row.zernio_contact_id).map(row => [row.zernio_contact_id, row]));
+    const byParticipant = new Map(rows.filter(row => row.participant_external_id).map(row => [row.participant_external_id, row]));
+    const seen = new Set<string>();
+    for await (const contacts of contactPages(apiKey, account.zernioAccountId, account.channel.toLowerCase())) {
+      report.contacts += contacts.length;
+      const writes: Array<() => Promise<void>> = [];
+      for (const contact of contacts) {
+        const row = byId.get(contact.id) ?? byParticipant.get(contact.platformIdentifier);
+        if (!row) {
+          if (contact.tags.length) report.unresolved++;
+          continue;
+        }
+        if (seen.has(row.id) || (row.zernio_contact_id && row.zernio_contact_id !== contact.id)
+          || (row.participant_external_id && contact.platformIdentifier && row.participant_external_id !== contact.platformIdentifier)) {
+          report.unresolved++;
+          continue;
+        }
+        seen.add(row.id);
+        report.matched++;
+        // No generar cientos de escrituras y eventos Realtime para contactos sin etiquetas.
+        if (sameTags(row.tags, contact.tags) && (row.zernio_contact_id || !contact.tags.length)) continue;
+        writes.push(async () => {
+          if (await saveTags(db, account.ownerId, row, contact.id, contact.tags)) report.updated++;
+          else report.unresolved++;
+        });
+      }
+      for (let i = 0; i < writes.length; i += 5) await Promise.all(writes.slice(i, i + 5).map(write => write()));
+    }
+    report.unresolved += rows.filter(row => row.tags.length && !seen.has(row.id)).length;
   } catch {
-    identifiers = [];
+    report.error = "No se pudo completar la revisión de etiquetas.";
   }
-  if (identifiers.length === 0) return [];
-  const { data: byParticipant } = await db
-    .from("conversations")
-    .select("id, channel_account_id, tags")
-    .eq("owner_id", ownerId)
-    .in("channel_account_id", accountIds)
-    .in("participant_external_id", identifiers);
-  return (byParticipant ?? []) as ConversationRef[];
+  return report;
 }
 
-/**
- * Aplica un `contact.tag_added`/`contact.tag_removed`: pide el contacto a
- * Zernio y reemplaza el set de etiquetas de su conversación. Si la persona
- * todavía no tiene conversación en SmokIA no hay nada que actualizar: la
- * sincronización la completa cuando aparezca.
- */
+/** El contacto puede pertenecer a varias cuentas. Cruzar siempre cuenta + identificador. */
+async function findByContact(db: ChatsClient, ownerId: string, accounts: AccountContext[], contactId: string, apiKey: string) {
+  const base = () => db.from("conversations").select(columns).eq("owner_id", ownerId);
+  const { data, error } = await base().in("channel_account_id", accounts.map(a => a.id)).eq("zernio_contact_id", contactId);
+  if (error) throw error;
+  if (data.length) return data;
+  const channels = await getContactChannels(apiKey, contactId);
+  const found = new Map<string, Ref>();
+  for (const channel of channels) {
+    const account = accounts.find(a => a.zernioAccountId === channel.accountId);
+    if (!account || !channel.platformIdentifier || channel.platform?.toUpperCase() !== account.channel) continue;
+    const result = await base().eq("channel_account_id", account.id).eq("participant_external_id", channel.platformIdentifier);
+    if (result.error) throw result.error;
+    for (const row of result.data) {
+      if (row.zernio_contact_id && row.zernio_contact_id !== contactId) throw new Error("Contacto ambiguo.");
+      found.set(row.id, row);
+    }
+  }
+  return [...found.values()];
+}
+
 export async function applyContactTagEvent(db: ChatsClient, accounts: AccountContext[], apiKey: string, contactId: string): Promise<IngestResult> {
   const ownerId = accounts[0]?.ownerId;
   if (!ownerId) return { ok: true, changed: false };
-  const accountIds = accounts.filter((account) => account.ownerId === ownerId).map((account) => account.id);
-
-  let tags: string[];
   try {
-    tags = (await getContact(apiKey, contactId)).tags;
-  } catch (caught) {
-    // 404: el contacto se borró. No es un error nuestro; otro 4xx/5xx sí se reintenta.
-    if (caught instanceof ZernioError && caught.status === 404) return { ok: true, changed: false };
-    return { ok: false, error: caught instanceof ZernioError ? caught.message : "No se pudo leer el contacto." };
+    const rows = await findByContact(db, ownerId, accounts.filter(a => a.ownerId === ownerId), contactId, apiKey);
+    if (!rows.length) return { ok: true, changed: false };
+    const contact = await getContact(apiKey, contactId);
+    if (contact.id !== contactId) throw new Error("Contacto incorrecto.");
+    let changed = false;
+    for (const row of rows) {
+      if (row.zernio_contact_id === contactId && sameTags(row.tags, contact.tags)) continue;
+      if (!await saveTags(db, ownerId, row, contactId, contact.tags)) throw new Error("Actualización concurrente.");
+      changed = true;
+    }
+    return { ok: true, changed };
+  } catch (error) {
+    if (error instanceof ZernioError && error.status === 404) return { ok: true, changed: false };
+    return { ok: false, error: "No se pudieron actualizar las etiquetas de Zernio." };
   }
+}
 
-  const conversations = await findByContact(db, ownerId, accountIds, contactId, apiKey);
-  let changed = false;
-  const now = new Date().toISOString();
-  for (const conversation of conversations) {
-    if (sameTags(conversation.tags, tags)) continue;
-    const { error } = await db
-      .from("conversations")
-      .update({ zernio_contact_id: contactId, tags, tags_synced_at: now })
-      .eq("id", conversation.id)
-      .eq("owner_id", ownerId);
-    if (error) return { ok: false, error: "No se pudieron guardar las etiquetas." };
-    changed = true;
+/** Las etiquetas son del contacto, aunque el flujo no se haya creado en ALTAB. */
+export async function syncWorkflowTags(
+  db: ChatsClient, accounts: AccountContext[], apiKey: string,
+  event: Extract<import("@/lib/chats/webhook").ParsedWebhook, { kind: "workflow_run" }>,
+): Promise<IngestResult> {
+  const owner = accounts[0]?.ownerId;
+  if (!owner || event.status === "running") return { ok: true, changed: false };
+  let contactId = event.contactId;
+  if (!contactId && event.conversationId) {
+    const { data, error } = await db.from("conversations").select("zernio_contact_id")
+      .eq("owner_id", owner).in("channel_account_id", accounts.filter(a => a.ownerId === owner).map(a => a.id))
+      .eq("zernio_conversation_id", event.conversationId).maybeSingle();
+    if (error) return { ok: false, error: "No se pudo localizar el contacto del flujo." };
+    contactId = data?.zernio_contact_id ?? null;
   }
-  return { ok: true, changed };
+  if (!contactId) return { ok: true, changed: false };
+  return applyContactTagEvent(db, accounts, apiKey, contactId);
 }
 
 /**

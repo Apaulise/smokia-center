@@ -1,7 +1,9 @@
 "use client";
 
 import { AlarmClock, CornerDownLeft, Link2, Loader2, Search, X } from "lucide-react";
-import { memo, type RefObject } from "react";
+import { memo, type RefObject, useState } from "react";
+import { tagStatus } from "@/lib/chats/tag-status";
+import type { TagSyncResult } from "@/lib/chats/tags";
 
 import { StageMark, TAG_DOT, TAG_TONE, TagChip } from "@/components/leads/chats/tag-chip";
 import type { TagLabelRow } from "@/lib/chats/db";
@@ -31,6 +33,9 @@ type Counts = Partial<Record<ConversationFilter, number>>;
  */
 export function ConversationList({
   items,
+  health,
+  syncError,
+  listError,
   selectedId,
   onSelect,
   onPrefetch,
@@ -49,6 +54,9 @@ export function ConversationList({
   now,
 }: {
   items: ConversationListItem[];
+  health?: TagSyncResult[];
+  syncError: boolean;
+  listError: boolean;
   selectedId: string | null;
   onSelect: (id: string) => void;
   onPrefetch: (id: string) => void;
@@ -66,6 +74,8 @@ export function ConversationList({
   emptyHint: string;
   now: number;
 }) {
+  const status = tagStatus(health, now, syncError, listError);
+  const [limit, setLimit] = useState(80);
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
       <div className="flex min-w-0 shrink-0 flex-col gap-2.5 border-b border-lm-line p-3">
@@ -130,10 +140,8 @@ export function ConversationList({
           })}
         </div>
 
-        {/* Las cuatro predefinidas están siempre (con su color); después, las demás que haya en la bandeja.
-            Tocar la elegida la saca: no hace falta buscar una X. */}
-        <div className="flex min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain lg:flex-wrap" role="group" aria-label="Filtrar por etiqueta">
-          {tags.slice(0, 12).map(({ tag: value, count }) => {
+        <div className="flex min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain lg:max-h-24 lg:flex-wrap lg:overflow-y-auto" role="group" aria-label="Filtrar por etiqueta">
+          {tags.map(({ tag: value, count }) => {
             const view = describeTag(value, labels);
             const active = tag === value;
             return (
@@ -161,13 +169,21 @@ export function ConversationList({
             );
           })}
         </div>
+        <div role={status.warning ? "alert" : "status"} className={cn("flex items-center gap-1.5 text-xs", status.warning ? "text-lm-danger" : "text-lm-ink-2")}>
+          <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", status.warning ? "bg-lm-danger" : health?.length ? "bg-lm-success" : "bg-lm-ink-3")} />
+          {status.text}
+          {status.warning && <a href="/configuracion" className="ml-auto underline">Revisar</a>}
+        </div>
       </div>
 
       {items.length === 0 ? (
         <p className="px-4 py-10 text-center text-[13px] text-lm-ink-3">{emptyHint}</p>
       ) : (
-        <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain" role="listbox" aria-label="Conversaciones">
-          {items.map((item) => (
+        <ul key={JSON.stringify([filter, tag, search])} className="min-h-0 flex-1 overflow-y-auto overscroll-contain" role="listbox" aria-label="Conversaciones"
+          onScroll={({ currentTarget: el }) => {
+            if (items.length > limit && el.scrollHeight - el.scrollTop - el.clientHeight < 500) setLimit(limit + 80);
+          }}>
+          {items.slice(0, limit).map((item) => (
             <ConversationRow
               key={item.id}
               item={item}

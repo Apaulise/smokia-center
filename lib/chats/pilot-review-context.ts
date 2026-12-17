@@ -2,7 +2,7 @@ import "server-only";
 
 import type { pilotProposal } from "@/lib/chats/assistant-review";
 import type { ChatsClient } from "@/lib/chats/db";
-import { pilotContextGap, pilotInvitationAcknowledged, pilotMeetingOpportunity, resolvePilotContext } from "@/lib/chats/pilot";
+import { applyRoutingSignals, pilotContextGap, pilotInvitationAcknowledged, pilotMeetingOpportunity, prioritizedSignals, resolvePilotContext } from "@/lib/chats/pilot";
 import { type PilotConversation, type PilotMessage, type readPilotResource } from "@/lib/chats/pilot-data";
 import { selectPilotHistoryExamples } from "@/lib/chats/pilot-history";
 import { readPilotHumanHistory } from "@/lib/chats/pilot-history-data";
@@ -15,7 +15,7 @@ export async function pilotReviewContext(
   feedback: PilotFeedback[], includeCaseCriterion: boolean,
 ) {
   const history = await readPilotHumanHistory(db, accountId, scope).catch(() => null);
-  const signals = chat.tags.slice(0, 20);
+  const signals = prioritizedSignals(chat.tags);
   const contextGap = pilotContextGap(messages, Boolean(resource));
   const caseCriterion = includeCaseCriterion ? feedback.find((record) => record.chatId === chat.id)?.criterion : null;
   const similarCriteria = pilotTrainingCriteria(feedback, chat.id, signals, contextGap);
@@ -50,8 +50,8 @@ export function finalizePilotReview(
     } : {}) }
     : resolved;
   return {
-    ...result, revision, criteriaUsed: input.criteriosValidados.length,
-    meetingEvidence: pilotMeetingOpportunity(result, latest, turn),
+    ...applyRoutingSignals({ ...result, meetingEvidence: pilotMeetingOpportunity(result, latest, turn) }, input.etiquetasZernio),
+    revision, criteriaUsed: input.criteriosValidados.length,
     historyExamplesUsed: input.ejemplosHumanosHistoricos.length, historyStyleSampleSize: input.estiloHistoricoDelEquipo?.sampleSize ?? 0,
   };
 }

@@ -88,6 +88,7 @@ const messageSchema = z.looseObject({
 const conversationSchema = z.looseObject({
   id: z.string().optional(),
   platformConversationId: z.string().min(1),
+  contactId: z.string().nullish(),
   participantId: z.string().nullish(),
   participantName: z.string().nullish(),
   participantUsername: z.string().nullish(),
@@ -164,6 +165,7 @@ export type NormalizedMessage = {
 };
 
 export type NormalizedConversation = {
+  contactId?: string;
   zernioConversationId: string;
   participantExternalId: string | null;
   participantHandle: string | null;
@@ -318,6 +320,7 @@ export function parseWebhookEvent(json: unknown): ParsedWebhook {
         standby: metadata?.standby === true,
       },
       conversation: {
+        ...(conversation.contactId ? { contactId: conversation.contactId } : {}),
         zernioConversationId: conversation.platformConversationId,
         participantExternalId: conversation.participantId ?? (incoming ? (message.sender?.id ?? null) : null),
         participantHandle: normalizeInstagramHandle(handleSource),

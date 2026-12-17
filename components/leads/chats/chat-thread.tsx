@@ -188,6 +188,9 @@ export function ChatThread({
   const first = messages[0];
   const last = messages[messages.length - 1];
   const archived = conversation.status === "ARCHIVADA";
+  const flags = conversation.tags.map(tag => tag.trim().toLowerCase());
+  const manual = flags.includes("intervenir");
+  const noAgenda = flags.includes("no_agenda");
 
   const accountDown = account.status !== "ACTIVA";
   const disabledReason = accountDown
@@ -247,6 +250,12 @@ export function ChatThread({
         </div>
       </header>
 
+      {manual || noAgenda ? (
+        <p role="status" className="border-b border-lm-line bg-lm-signal/10 px-4 py-2 text-xs text-lm-ink">
+          {manual && <strong>Intervención humana solicitada. </strong>}
+          {noAgenda && "Seguí por chat hasta que el contacto vuelva a pedir una llamada."}
+        </p>
+      ) : null}
       {conversation.thread_owner === "other" ? (
         <p className="flex items-start gap-2 border-b border-lm-line bg-lm-ink/5 px-4 py-2 text-xs text-lm-ink-2" role="status">
           <AlertTriangle className="mt-px size-3.5 shrink-0 text-lm-signal-text" strokeWidth={1.5} />
@@ -292,6 +301,7 @@ export function ChatThread({
         assistant={detail.assistant?.enabled && !archived ? {
           lastMessageAt: conversation.last_message_at,
           review: detail.assistant.review,
+          manual, noAgenda,
           now,
           standardWindowOpen: reply.state === "open" && !accountDown && conversation.thread_owner !== "other",
         } : undefined}

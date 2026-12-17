@@ -1,4 +1,5 @@
 import type { ChatAssistantReview } from "@/lib/chats/db";
+import { presetOf } from "@/lib/chats/tag-view";
 import { OPEN_WINDOW_MS } from "@/lib/chats/window";
 
 const HOUR = 60 * 60 * 1000;
@@ -22,11 +23,7 @@ export function currentAssistant<T extends AssistantSummary>(review: T | null | 
 
 export function attentionTags(item: ReviewedConversation & { tags: string[] }): string[] {
   return [...new Set([...(item.tags ?? []), ...(currentAssistant(item.assistant, item.last_message_at)?.tags ?? [])]
-    .map((tag) => {
-      const name = tag.trim().toLowerCase();
-      if (name === "curiosos") return "curioso";
-      return ["agenda", "negocio", "curioso", "seguimiento"].includes(name) ? name : tag;
-    }))];
+    .map(tag => presetOf(tag)?.tag ?? tag))];
 }
 
 /** Recordatorio interno después de una respuesta, con margen para escribir antes de 24 h. */

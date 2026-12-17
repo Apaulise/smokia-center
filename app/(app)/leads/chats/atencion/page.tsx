@@ -14,7 +14,7 @@ export const metadata = { title: "Requiere atención" };
 
 const filterLabels: Record<AttentionFilter, string> = { pendientes: "Pendientes", "sin-responsable": "Sin responsable", mios: "Mis casos", resueltos: "Atendidos" };
 const kindLabels: Record<AttentionKind, string> = { meeting: "Posible reunión", review: "Intervención humana", unconfirmed: "Envío sin confirmar" };
-const tagLabels = { negocio: "Negocio", agenda: "Agenda", curioso: "Curioso", seguimiento: "Seguimiento" };
+const tagLabels = { negocio: "Negocio", agenda: "Agenda", curioso: "Curioso", seguimiento: "Seguimiento", intervenir: "Intervenir", no_agenda: "Sin agenda" };
 const root = "/leads/chats/atencion";
 
 export default async function ChatAttentionPage({ searchParams }: PageProps<"/leads/chats/atencion">) {

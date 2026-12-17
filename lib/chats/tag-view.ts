@@ -3,7 +3,7 @@
 // `tofu`…). El catálogo `chat_tag_labels` le da un nombre lindo y una etapa del
 // embudo; si no está en el catálogo, se deduce lo que se pueda del texto.
 //
-// Las cuatro predefinidas (`PRESET_TAGS`) son las que ponen los workflows
+// Las predefinidas (`PRESET_TAGS`) son las que ponen los workflows
 // modelo TOFU/MOFU y las únicas con color propio: siempre están para elegir,
 // aunque todavía nadie las tenga.
 
@@ -26,12 +26,15 @@ export const PRESET_TAGS: readonly PresetTag[] = [
   { tag: "negocio", label: "Negocio", color: "blue", hint: "Tiene un negocio: es un posible cliente" },
   { tag: "curioso", label: "Curioso", color: "red", hint: "Lo quiere para sí: hoy no es un cliente" },
   { tag: "seguimiento", label: "Seguimiento", color: "yellow", hint: "No respondió: hay que volver a escribirle" },
+  { tag: "intervenir", label: "Intervenir", color: "red", hint: "El flujo pidió que una persona tome el chat" },
+  { tag: "no_agenda", label: "Sin agenda", color: "yellow", hint: "Continuar por chat sin insistir en una reunión" },
 ];
 
 const PRESET_BY_TAG = new Map(PRESET_TAGS.map((preset, index) => [preset.tag, { ...preset, index }]));
 
 export function presetOf(tag: string): PresetTag | null {
-  return PRESET_BY_TAG.get(tag.toLowerCase()) ?? null;
+  const key = tag.trim().toLowerCase();
+  return PRESET_BY_TAG.get(key === "curiosos" ? "curioso" : key) ?? null;
 }
 
 /** Prefijo de las etiquetas que ALTAB pone por pieza: `kw-manos` = llegó comentando "manos". */
@@ -75,6 +78,9 @@ export function stageOf(tags: string[], labels: Map<string, TagLabelRow>): Funne
 }
 
 function rank(view: TagView, labels: Map<string, TagLabelRow>): number {
+  // El resumen de la conversación sólo tiene espacio para dos etiquetas.
+  if (view.tag.toLowerCase() === "intervenir") return -2;
+  if (view.tag.toLowerCase() === "no_agenda") return -1;
   const preset = PRESET_BY_TAG.get(view.tag.toLowerCase());
   if (preset) return preset.index;
   const order = labels.get(view.tag)?.sort_order;
@@ -94,7 +100,7 @@ export function orderTags(tags: string[], labels: Map<string, TagLabelRow>): Tag
 }
 
 /**
- * Las etiquetas para el filtro de la bandeja: las cuatro predefinidas siempre
+ * Las etiquetas para el filtro de la bandeja: las predefinidas siempre
  * (con 0 si nadie la tiene) y después las demás que estén en uso, de la más
  * usada a la menos. Tocar la elegida en la bandeja la saca.
  */

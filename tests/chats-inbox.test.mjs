@@ -327,7 +327,7 @@ test("etiquetas predefinidas: color, nombre, orden y filtro siempre presente", (
   const labels = labelMap([{ tag: "manos-respondio", label: "Respondió MANOS", stage: "MOFU", sort_order: 1 }]);
   assert.deepEqual(
     PRESET_TAGS.map((preset) => [preset.tag, preset.color]),
-    [["agenda", "green"], ["negocio", "blue"], ["curioso", "red"], ["seguimiento", "yellow"]],
+    [["agenda", "green"], ["negocio", "blue"], ["curioso", "red"], ["seguimiento", "yellow"], ["intervenir", "red"], ["no_agenda", "yellow"]],
   );
   // El texto es el que escriben los workflows; el nombre y el color salen del predefinido.
   assert.deepEqual(describeTag("negocio", labels), { tag: "negocio", label: "Negocio", stage: null, keyword: false, color: "blue" });
@@ -346,6 +346,8 @@ test("etiquetas predefinidas: color, nombre, orden y filtro siempre presente", (
     { tag: "negocio", count: 2 },
     { tag: "curioso", count: 0 },
     { tag: "seguimiento", count: 0 },
+    { tag: "intervenir", count: 0 },
+    { tag: "no_agenda", count: 0 },
     { tag: "tofu", count: 5 },
   ]);
 });

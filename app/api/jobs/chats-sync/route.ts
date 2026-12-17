@@ -12,7 +12,8 @@ import { recoverChatAssistantReviews } from "@/lib/chats/assistant";
 import { syncContentAttribution } from "@/lib/chats/content-attribution-sync";
 import { asChats } from "@/lib/chats/db";
 import { syncChannelAccount, type AccountContext } from "@/lib/chats/ingest";
-import { syncContactTags } from "@/lib/chats/tags";
+import { reconcileTags } from "@/lib/chats/tag-health";
+import type { TagSyncResult } from "@/lib/chats/tags";
 import { decrypt } from "@/lib/crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -31,7 +32,7 @@ export async function GET(request: NextRequest) {
     .select("id, owner_id, team_id, channel, zernio_account_id")
     .eq("status", "ACTIVA");
 
-  const summary: Array<{ account: string; conversations: number; messages: number; pending: number; error: string | null }> = [];
+  const summary: Array<{ account: string; conversations: number; messages: number; pending: number; error: string | null; tags?: TagSyncResult }> = [];
 
   for (const account of accounts ?? []) {
     const { data: secret } = await db
@@ -57,20 +58,20 @@ export async function GET(request: NextRequest) {
       zernioAccountId: account.zernio_account_id,
       channel: account.channel,
     };
-    const [result] = await Promise.all([
+    const [result, tags] = await Promise.all([
       syncChannelAccount(db, context, apiKey),
+      reconcileTags(db, context, apiKey),
       syncContentAttribution(db, context, apiKey).catch(() => {
         console.warn("chats-sync: no se pudo completar la atribución de Instagram");
       }),
     ]);
-    // §1.26: las etiquetas de Zernio, por si se perdió algún webhook de contacto.
-    if (!result.error) await syncContactTags(db, context, apiKey);
     summary.push({
+      tags,
       account: account.id,
       conversations: result.conversations,
       messages: result.messages,
       pending: result.pending,
-      error: result.error,
+      error: result.error ?? tags.error ?? (tags.unresolved ? "Etiquetas pendientes de revisión." : null),
     });
   }
 

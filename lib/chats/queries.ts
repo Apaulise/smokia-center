@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { asChats, type ChannelAccountRow, type ChatsClient, type ConversationRow, type MessageRow, type TagLabelRow } from "@/lib/chats/db";
-import { currentAssistant, type AssistantResult, type AssistantSummary } from "@/lib/chats/attention";
+import { readInboxIndex } from "@/lib/chats/inbox-index";
+import type { AssistantResult, AssistantSummary } from "@/lib/chats/attention";
 import { replyWindow, type ReplyWindow } from "@/lib/chats/window";
 import { getTeamDirectory, type TeamMember } from "@/lib/leads/team/queries";
 import { createClient, getCurrentUser } from "@/lib/supabase/server";
@@ -111,13 +113,6 @@ const EXTRA_DEFAULTS = {
   source_automation_id: null,
 };
 
-/** Para armar un filtro `or(...)` de PostgREST sin que el texto cierre el paréntesis ni agregue condiciones. */
-function safeSearch(value: string): string {
-  return value.replace(/[,()*%\\:]/g, " ").trim().slice(0, 60);
-}
-
-export const CONVERSATION_LIST_LIMIT = 150;
-
 type RawConversation = Omit<ConversationListItem, "lead_name" | "lead_status" | "assistant">;
 
 /**
@@ -142,53 +137,11 @@ async function selectConversations(
   return { rows: (base.data ?? []).map((row) => ({ ...EXTRA_DEFAULTS, ...(row as RawConversation) })), extrasReady: false, error: false };
 }
 
-/** Suma el nombre y el estado del lead enlazado con una sola consulta (RLS: sólo los leads propios). */
-async function withLeads(supabase: Awaited<ReturnType<typeof createClient>>, rows: RawConversation[]): Promise<ConversationListItem[]> {
-  const leadIds = [...new Set(rows.map((row) => row.lead_id).filter((id): id is string => Boolean(id)))];
-  const leads = new Map<string, { name: string; status: string }>();
-  if (leadIds.length > 0) {
-    const { data } = await supabase.from("leads").select("id, name, status").in("id", leadIds);
-    for (const lead of data ?? []) leads.set(lead.id, { name: lead.name, status: lead.status });
-  }
-  return rows.map((row) => {
-    const lead = row.lead_id ? leads.get(row.lead_id) : undefined;
-    return { ...row, lead_name: lead?.name ?? null, lead_status: lead?.status ?? null };
-  });
-}
+export type InboxList = { items: ConversationListItem[]; extrasReady: boolean; incomplete: boolean; version?: string };
 
-export type InboxList = { items: ConversationListItem[]; extrasReady: boolean; capped: boolean };
-
-export async function listConversations(scope: ConversationScope = "activas", search?: string): Promise<InboxList> {
-  const supabase = await createClient();
-  const chats = asChats(supabase);
-  const term = search ? safeSearch(search) : "";
-
-  const { rows, extrasReady } = await selectConversations(chats, (columns) => {
-    let query = chats
-      .from("conversations")
-      .select(columns)
-      .eq("status", scope === "archivadas" ? "ARCHIVADA" : "ACTIVA")
-      .order("last_message_at", { ascending: false, nullsFirst: false })
-      .limit(CONVERSATION_LIST_LIMIT);
-    if (term) query = query.or(`participant_name.ilike.%${term}%,participant_handle.ilike.%${term}%`);
-    return query as unknown as PromiseLike<{ data: unknown[] | null; error: { code?: string; message?: string } | null }>;
-  });
-
-  const items = await withLeads(supabase, rows);
-  if (items.length) {
-    const [enabled, reviews] = await Promise.all([
-      chats.from("channel_accounts").select("id").eq("chat_assistant_enabled", true)
-        .in("id", [...new Set(items.map((row) => row.channel_account_id))]),
-      chats.from("chat_assistant_reviews").select("conversation_id, source_at, decision, tags, follow_up_at")
-        .in("conversation_id", items.map((row) => row.id)),
-    ]);
-    const activeAccounts = new Set(enabled.data?.map((account) => account.id));
-    const byId = new Map(reviews.data?.map((review) => [review.conversation_id, review]));
-    for (const item of items) {
-      if (activeAccounts.has(item.channel_account_id)) item.assistant = currentAssistant(byId.get(item.id), item.last_message_at);
-    }
-  }
-  return { items, extrasReady, capped: rows.length >= CONVERSATION_LIST_LIMIT };
+export async function listConversations(scope: ConversationScope = "activas"): Promise<InboxList> {
+  const list = await readInboxIndex(asChats(await createClient()), scope);
+  return { ...list, version: createHash("sha256").update(JSON.stringify(list)).digest("hex") };
 }
 
 export type ChatMessageView = Pick<

@@ -61,6 +61,8 @@ export function pilotAutoReplyDecision(
   now: number,
 ): "send" | "handoff" | "skipped" {
   if (review.decision === "close") return "skipped";
+  if (review.tags.includes("intervenir")) return "handoff";
+  if (review.tags.includes("no_agenda") && !review.meetingEvidence && proposesMeeting(review.draft)) return "skipped";
   if (review.decision === "wait" && !review.meetingEvidence) return "skipped";
   if (review.tags.includes("agenda")) return "handoff";
   const { inbound } = turn;
@@ -118,7 +120,7 @@ export function pilotMeetingOpportunity(
   const normalized = (text: string) => text.trim().toLowerCase().replace(/\s+/g, " ");
   const invitation = /\b(?:te va|te sirve|te parece|coordinamos|agendamos|podemos hacer)\b[^.!?]{0,48}\b(?:llamada|reuni[oó]n|videollamada)\b/iu;
   const scheduling = /\b(?:agend\S*|coordin\S*|reuni[oó]n|llamada|videollamada|horarios?|disponibilidad|qu[eé] d[ií]a)\b/iu;
-  const negative = /\bno (?:quiero|me interesa|podemos|puedo)\b/iu;
+  const negative = /\b(?:no (?:quiero|me interesa|podemos|puedo|gracias|me sirve|me va|agend\w*)|prefiero (?:que no|por (?:ac[aá]|chat|texto)|seguir por)|sin (?:llamada|reuni[oó]n)|por ahora no)\b/iu;
   const inSchedulingContext = scheduling.test(latest.body) || Boolean(turn?.previousOutbound && invitation.test(turn.previousOutbound));
   if (inSchedulingContext && !negative.test(latest.body) && evidence && evidence.length >= 8
     && normalized(latest.body).includes(normalized(evidence))) return evidence;
@@ -152,8 +154,43 @@ export function resolvePilotContext(review: Pick<PilotReview, "decision" | "reas
   return { ...review, decision: "review" as const, draft: review.draft || PILOT_CONTEXT_QUESTION };
 }
 
+export function prioritizedSignals(tags: string[]) {
+  const rank = (tag: string) => Number(/^(intervenir|no_agenda)$/i.test(tag.trim()));
+  return tags.slice().sort((a, b) => rank(b) - rank(a)).slice(0, 20);
+}
+
 function commercialTags(tags: string[]) {
   return tags.map((tag) => tag.trim().toLowerCase()).map((tag) => tag === "curiosos" ? "curioso" : tag);
+}
+
+export function proposesMeeting(text: string) {
+  return /\b(?:agend\w*|llamada|videollamada|reuni[oó]n|meet|zoom|calendly|reservar un turno|coordinamos|disponibilidad|qu[eé] (?:d[ií]a|horario)|te (?:va|sirve) (?:hoy|ma[nñ]ana|el \w+|a las))\b/iu.test(text);
+}
+
+/** Las señales operativas vienen del CRM, nunca se confían a la salida del modelo.
+ * Una nueva aceptación verificable puede reabrir la agenda. */
+export function applyRoutingSignals(
+  review: Pick<PilotReview, "tags" | "decision" | "meetingEvidence" | "draft" | "reason">, signals: string[],
+) {
+  const flags = commercialTags(signals);
+  const tags = new Set(review.tags);
+  const declined = flags.includes("no_agenda") && !review.meetingEvidence;
+  if (declined) {
+    tags.delete("agenda");
+    tags.add("no_agenda");
+  }
+  if (flags.includes("intervenir")) tags.add("intervenir");
+  const result = { ...review, tags: [...tags] };
+  if (review.decision === "close") return { ...result, draft: "", meetingEvidence: null };
+  if (declined && proposesMeeting(review.draft)) {
+    result.draft = "";
+    result.decision = "wait";
+    result.reason = "Continuar por texto sin volver a proponer una reunión.";
+  }
+  if (tags.has("intervenir") && !review.meetingEvidence) {
+    return { ...result, decision: "review" as const, reason: "Zernio pidió intervención humana. Revisá el hilo antes de responder." };
+  }
+  return result;
 }
 
 export function pilotRevision(chat: PilotSignals) {
@@ -167,7 +204,9 @@ export function evaluatePilotChat(chat: PilotSignals, review: PilotReview | null
   const business = classified.includes("negocio");
   const curious = classified.includes("curioso");
   const intent = override !== undefined ? override : business === curious ? null : business ? "negocio" : "curioso";
-  const agenda = classified.includes("agenda") && current?.decision !== "close";
+  const declined = signals.includes("no_agenda") && !current?.meetingEvidence;
+  const manual = signals.includes("intervenir");
+  const agenda = classified.includes("agenda") && !declined && current?.decision !== "close";
   const incoming = sameMessageDate(chat.last_message_at, chat.last_inbound_at);
   const open = replyWindow(chat.last_inbound_at, now).state === "open";
   const relevant = intent === "negocio" || agenda;
@@ -177,10 +216,12 @@ export function evaluatePilotChat(chat: PilotSignals, review: PilotReview | null
     ? storedFollowUp ?? (open && shouldFollowUp
       ? suggestedFollowUpAt(chat.last_message_at, chat.last_inbound_at) : null)
     : null;
-  const tags = [intent, agenda ? "agenda" : null, followUpAt ? "seguimiento" : null].filter((tag): tag is string => tag !== null);
+  const tags = [intent, agenda ? "agenda" : null, followUpAt ? "seguimiento" : null,
+    manual ? "intervenir" : null, declined ? "no_agenda" : null].filter((tag): tag is string => tag !== null);
 
   let action: PilotAction = "wait";
   if (current?.decision === "close") action = "close";
+  else if (manual) action = "handoff";
   else if (current?.decision === "review") action = "review";
   else if (incoming && relevant && current?.decision !== "wait") action = "handoff";
   else if (incoming && current?.decision === "reply") action = "reply";
