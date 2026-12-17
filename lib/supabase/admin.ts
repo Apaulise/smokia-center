@@ -5,6 +5,8 @@
 // sincronización con Instagram, Plans/03 §3.2 — pull sin webhook, pero un cron
 // tampoco tiene sesión), y la API de automatización (app/api/automation/*,
 // lib/automation/*: bearer secret + un solo owner, AUTOMATION_OWNER_ID).
+// OpenBot (lib/openbot/http.ts) sólo lee prospectos del dueño verificado
+// con su propio token revocable. Nunca comparte la credencial de automatización.
 // También el webhook de Zernio y su cron (app/api/zernio/webhook, app/api/jobs/chats-sync,
 // lib/chats/ingest.ts: firma HMAC por cuenta, el owner sale de channel_accounts).
 // reconcile y sync se llaman también desde una Server Action luego de

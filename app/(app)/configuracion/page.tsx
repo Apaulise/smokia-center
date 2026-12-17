@@ -12,6 +12,8 @@ import { InstagramConnection } from "@/components/settings/instagram-connection"
 import { ZernioConnection } from "@/components/settings/zernio-connection";
 import { GmailConnection } from "@/components/settings/gmail-connection";
 import { TelegramAlertsSetting } from "@/components/settings/telegram-alerts-setting";
+import { OpenBotAccess } from "@/components/settings/openbot-access";
+import { openBotStatus } from "@/lib/openbot/actions";
 import { getTelegramAlertsSettings } from "@/lib/crm/telegram/settings";
 import { mailboxStatus } from "@/lib/mail/connection";
 import { listChannelAccounts } from "@/lib/chats/queries";
@@ -33,7 +35,7 @@ import {
 export const metadata = { title: "Configuración" };
 
 export default async function ConfiguracionPage({ searchParams }: { searchParams: Promise<{ gmail?: string }> }) {
-  const [apifyStatus, geminiStatus, huaweiMaasStatus, salesProfile, industries, actorOverrides, instagramStatus, chatsStatus, gmailStatus, fathomStatus, assistantStatus, telegram, query] =
+  const [apifyStatus, geminiStatus, huaweiMaasStatus, salesProfile, industries, actorOverrides, instagramStatus, chatsStatus, gmailStatus, fathomStatus, assistantStatus, telegram, query, openBotActive] =
     await Promise.all([
       getApifyKeyStatus(),
       getGeminiKeyStatus(),
@@ -48,6 +50,7 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
       getChatAssistantAccounts(),
       getTelegramAlertsSettings(),
       searchParams,
+      openBotStatus(),
     ]);
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
   const webhookReachable = Boolean(appUrl) && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(appUrl);
@@ -73,6 +76,13 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
           <p className="font-lm-sans text-xs font-semibold tracking-[0.14em] text-lm-signal-text uppercase">
             Gestor de Leads
           </p>
+
+          <div id="openbot" className="scroll-mt-16">
+            <Section title={<span className="flex items-center gap-2"><Bot className="size-4 text-lm-ink-2" /> OpenBot</span>}
+              description="Puede buscar tus prospectos por nombre y leer sus fichas con las últimas 20 actividades y mensajes. No puede modificar datos ni enviar mensajes.">
+              <Panel className="p-4"><OpenBotAccess active={openBotActive} /></Panel>
+            </Section>
+          </div>
 
           <Section
             title={

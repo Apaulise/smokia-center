@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { isAllowedEmail } from "@/lib/auth/allowlist";
+import { openBotForbidden } from "@/lib/openbot/scope";
 import { CHAT_PILOT_HUB_PATH, CHAT_PILOT_PATH, CHAT_PILOT_REVIEW_PATH, chatPilotAccess, isChatPilot } from "@/lib/chats/pilot";
 
 /** Rutas accesibles sin sesión. Todo lo demás exige login. */
@@ -9,6 +10,9 @@ const PUBLIC_PATHS = ["/login", "/auth/callback", "/recuperar"];
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  if (openBotForbidden(request, pathname)) {
+    return NextResponse.json({ error: "OpenBot solo puede consultar prospectos." }, { status: 403 });
+  }
   const pilot = isChatPilot();
   if (pilot) {
     if (!chatPilotAccess(pathname, request.method)) return new NextResponse(null, { status: 404 });

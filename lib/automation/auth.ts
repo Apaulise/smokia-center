@@ -10,6 +10,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { safeEqual } from "@/lib/crypto";
+import { OPENBOT_PREFIX } from "@/lib/openbot/scope";
 
 export type AutomationAuth = { ok: true; ownerId: string } | { ok: false; response: NextResponse };
 
@@ -20,6 +21,10 @@ export function authorizeAutomation(request: NextRequest): AutomationAuth {
   const secret = process.env.AUTOMATION_API_SECRET ?? "";
   const header = request.headers.get("authorization") ?? "";
   const token = header.startsWith("Bearer ") ? header.slice("Bearer ".length).trim() : "";
+  // Reservado incluso si alguien copia por error el token en AUTOMATION_API_SECRET.
+  if (token.startsWith(OPENBOT_PREFIX)) {
+    return { ok: false, response: automationError(403, "OpenBot no puede usar la API de automatización.") };
+  }
 
   // Falla cerrado: sin secreto configurado (o uno demasiado corto) no entra nadie.
   if (secret.length < MIN_SECRET_LENGTH || !token || !safeEqual(token, secret)) {

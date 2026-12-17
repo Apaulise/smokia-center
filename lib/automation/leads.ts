@@ -138,6 +138,8 @@ export async function getLeadForAutomation(admin: LeadsClient, ownerId: string, 
     .select(LEAD_SELECT)
     .eq("id", leadId)
     .eq("owner_id", ownerId)
+    .eq("industries.owner_id", ownerId)
+    .eq("lead_lists.owner_id", ownerId)
     .maybeSingle();
   if (error) throw error;
   if (!lead) return null;

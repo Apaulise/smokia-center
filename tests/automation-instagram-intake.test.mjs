@@ -441,6 +441,8 @@ function memoryAdmin({ leads = [], lists = [], failActivities = false } = {}) {
 
     function matches(row) {
       return filters.every((filter) => {
+        // Los filtros de relaciones embebidas se aplican al armar el resultado.
+        if (["lead_lists.owner_id", "industries.owner_id"].includes(filter.column)) return true;
         const cell = cellOf(row, filter.column);
         if (filter.type === "eq") return cell === filter.value;
         if (filter.type === "in") return filter.value.includes(cell);
@@ -500,7 +502,7 @@ function memoryAdmin({ leads = [], lists = [], failActivities = false } = {}) {
       }
       const count = rows.length;
       if (limitN != null) rows = rows.slice(0, limitN);
-      const visible = rows.map((row) => presented(table, row));
+      const visible = rows.map((row) => presented(table, row, filters));
       if (!singleRow) return { data: visible, error: null, count };
       return { data: visible[0] ?? null, error: null, count };
     }
@@ -508,10 +510,12 @@ function memoryAdmin({ leads = [], lists = [], failActivities = false } = {}) {
     return builder;
   }
 
-  function presented(table, row) {
+  function presented(table, row, filters = []) {
     if (table !== "leads") return row;
-    const list = db.lead_lists.find((item) => item.id === row.lead_list_id) ?? null;
-    const industry = db.industries.find((item) => item.id === row.industry_id) ?? null;
+    const related = (name, id) => db[name].find(item => item.id === id &&
+      filters.every(f => f.column !== name + ".owner_id" || item.owner_id === f.value));
+    const list = related("lead_lists", row.lead_list_id);
+    const industry = related("industries", row.industry_id);
     return {
       ...row,
       industries: industry ? { id: industry.id, name: industry.name } : null,
