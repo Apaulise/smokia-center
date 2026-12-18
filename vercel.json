@@ -1,4 +1,9 @@
 {
+  "functions": {
+    "app/api/jobs/instagram-intervenir/route.ts": {
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "instagram-intervenir" }]
+    }
+  },
   "crons": [
     {
       "path": "/api/jobs/reconcile",

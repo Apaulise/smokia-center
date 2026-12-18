@@ -5,6 +5,7 @@ import { sameMessageDate, suggestedFollowUpAt } from "@/lib/chats/attention";
 import { applyRoutingSignals, pilotMeetingOpportunity, prioritizedSignals } from "@/lib/chats/pilot";
 import type { ChatsClient } from "@/lib/chats/db";
 import { decrypt } from "@/lib/crypto";
+import { paused } from "@/lib/openbot/dispatch";
 import { HUAWEI_MAAS_KEY_SETTING } from "@/lib/settings/constants";
 
 /** Recibe la cuenta y el dueño resueltos por un webhook verificado, el cron o una lectura RLS. */
@@ -17,6 +18,7 @@ export async function runChatAssistant(
     .eq("id", scope.id).eq("owner_id", scope.ownerId).eq("channel_account_id", scope.accountId)
     .eq("channel", "INSTAGRAM").eq("status", "ACTIVA").maybeSingle();
   if (!conversation?.last_inbound_at || !conversation.last_message_at) return "skipped";
+  if (await paused({ chat: scope.id, account: scope.accountId, owner: scope.ownerId }, conversation.tags, conversation.last_inbound_at)) return "skipped";
   const source = conversation.last_message_at;
   const { data: enabled } = await db.from("channel_accounts").select("chat_assistant_enabled")
     .eq("id", scope.accountId).eq("owner_id", scope.ownerId).eq("status", "ACTIVA").maybeSingle();

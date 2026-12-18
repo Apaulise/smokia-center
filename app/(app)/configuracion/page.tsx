@@ -13,6 +13,7 @@ import { ZernioConnection } from "@/components/settings/zernio-connection";
 import { GmailConnection } from "@/components/settings/gmail-connection";
 import { TelegramAlertsSetting } from "@/components/settings/telegram-alerts-setting";
 import { OpenBotAccess } from "@/components/settings/openbot-access";
+import { OpenBotAlerts } from "@/components/settings/openbot-alerts";
 import { openBotStatus } from "@/lib/openbot/actions";
 import { getTelegramAlertsSettings } from "@/lib/crm/telegram/settings";
 import { mailboxStatus } from "@/lib/mail/connection";
@@ -80,7 +81,10 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
           <div id="openbot" className="scroll-mt-16">
             <Section title={<span className="flex items-center gap-2"><Bot className="size-4 text-lm-ink-2" /> OpenBot</span>}
               description="Puede buscar tus prospectos por nombre y leer sus fichas con las últimas 20 actividades y mensajes. No puede modificar datos ni enviar mensajes.">
-              <Panel className="p-4"><OpenBotAccess active={openBotActive} /></Panel>
+              <Panel className="p-4">
+                <OpenBotAccess active={openBotActive} />
+                <OpenBotAlerts accounts={chatsStatus.accounts} />
+              </Panel>
             </Section>
           </div>
 

@@ -12,6 +12,7 @@ import { HOSTED_PILOT_KEY, hostedPilotBinding, hostedPilotConfig, type HostedPil
 import { finalizePilotReview, pilotReviewContext } from "@/lib/chats/pilot-review-context";
 import { readPilotFeedback } from "@/lib/chats/pilot-training-store";
 import { decrypt, safeEqual } from "@/lib/crypto";
+import { paused } from "@/lib/openbot/dispatch";
 import type { Database } from "@/lib/supabase/database.types";
 
 const messageId = z.uuid();
@@ -63,7 +64,7 @@ async function readScope(request: Request) {
   }
   const chatIds = hosted ? [hosted.chatId] : pilotTrialChatIds();
   if (!chatIds.length || chatIds.length > 100) return reply(null, 404);
-  const accounts = db.from("channel_accounts").select("id,zernio_account_id").eq("channel", "INSTAGRAM").eq("status", "ACTIVA");
+  const accounts = db.from("channel_accounts").select("id,owner_id,zernio_account_id").eq("channel", "INSTAGRAM").eq("status", "ACTIVA");
   const { data: account, error } = await (hosted && ownerId
     ? accounts.eq("owner_id", ownerId).eq("id", hosted.accountId)
     : accounts.eq("handle", handle!)).maybeSingle();
@@ -85,6 +86,9 @@ async function readSnapshot(scope: Exclude<Awaited<ReturnType<typeof readScope>>
   const { data: chat, error: chatError } = await pilotConversations(db, account.id).eq("id", chatId).maybeSingle();
   if (chatError) return reply(null, 503);
   if (!chat) return reply(null, 404);
+  if (await paused({ account: account.id, owner: account.owner_id, chat: chatId }, chat.tags, chat.last_inbound_at)) {
+    return expectedId ? reply(null, 409) : reply({ chatId, messageId: null, autoReply: false });
+  }
   if (newChatsFrom && Date.parse(chat.created_at) < Date.parse(newChatsFrom)) return reply(null, expectedId ? 409 : 404);
   const { messages, error: messageError } = await readPilotMessages(db, chat.id, expectedId ? 24 : 8);
   if (messageError) return reply(null, 503);

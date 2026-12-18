@@ -15,6 +15,7 @@ import type { ChatsClient } from "@/lib/chats/db";
 import type { AccountContext, IngestResult } from "@/lib/chats/ingest";
 import { contactPages, getContact, getContactChannels, ZernioError } from "@/lib/chats/zernio";
 import { readById } from "@/lib/chats/pages";
+import { hasIntervention } from "@/lib/openbot/intervention";
 
 function sameTags(a: string[], b: string[]) {
   const left = new Set(a);
@@ -35,6 +36,12 @@ const columns = "id, channel_account_id, participant_external_id, zernio_contact
 type Ref = Pick<import("@/lib/chats/db").ConversationRow,
   "id" | "channel_account_id" | "participant_external_id" | "zernio_contact_id" | "tags" | "tags_synced_at">;
 
+async function checkIntervention(owner: string, row: Ref, tags: string[]) {
+  if (!hasIntervention(tags) || process.env.VERCEL_ENV !== "production") return;
+  const { ensureIntervention } = await import("@/lib/openbot/dispatch");
+  await ensureIntervention({ owner, account: row.channel_account_id, chat: row.id }, !hasIntervention(row.tags));
+}
+
 async function saveTags(db: ChatsClient, ownerId: string, row: Ref, contactId: string, tags: string[]) {
   // No pisar una edición manual o un webhook que ganó la carrera al barrido.
   const write = db.from("conversations")
@@ -42,6 +49,7 @@ async function saveTags(db: ChatsClient, ownerId: string, row: Ref, contactId: s
     .eq("id", row.id).eq("owner_id", ownerId).eq("channel_account_id", row.channel_account_id);
   const guarded = row.tags_synced_at ? write.eq("tags_synced_at", row.tags_synced_at) : write.is("tags_synced_at", null);
   const { data, error } = await guarded.select("id").maybeSingle();
+  if (data && !error) await checkIntervention(ownerId, row, tags);
   return !error && !!data;
 }
 
@@ -78,7 +86,10 @@ export async function syncContactTags(db: ChatsClient, account: AccountContext, 
         seen.add(row.id);
         report.matched++;
         // No generar cientos de escrituras y eventos Realtime para contactos sin etiquetas.
-        if (sameTags(row.tags, contact.tags) && (row.zernio_contact_id || !contact.tags.length)) continue;
+        if (sameTags(row.tags, contact.tags) && (row.zernio_contact_id || !contact.tags.length)) {
+          if (hasIntervention(contact.tags)) writes.push(() => checkIntervention(account.ownerId, row, contact.tags));
+          continue;
+        }
         writes.push(async () => {
           if (await saveTags(db, account.ownerId, row, contact.id, contact.tags)) report.updated++;
           else report.unresolved++;
@@ -124,7 +135,10 @@ export async function applyContactTagEvent(db: ChatsClient, accounts: AccountCon
     if (contact.id !== contactId) throw new Error("Contacto incorrecto.");
     let changed = false;
     for (const row of rows) {
-      if (row.zernio_contact_id === contactId && sameTags(row.tags, contact.tags)) continue;
+      if (row.zernio_contact_id === contactId && sameTags(row.tags, contact.tags)) {
+        await checkIntervention(ownerId, row, contact.tags);
+        continue;
+      }
       if (!await saveTags(db, ownerId, row, contactId, contact.tags)) throw new Error("Actualización concurrente.");
       changed = true;
     }

@@ -5,6 +5,10 @@
 // fuente de verdad) y seguimiento. Todas con el cliente con RLS del que las usa.
 
 import { randomUUID } from "node:crypto";
+import { ensureIntervention } from "@/lib/openbot/dispatch";
+import { hasIntervention } from "@/lib/openbot/intervention";
+import { readHold, updateHold } from "@/lib/openbot/holds";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -317,7 +321,7 @@ export async function markQuickReplyUsed(id: string): Promise<void> {
 async function conversationWithKey(chats: ChatsClient, conversationId: string) {
   const { data: conversation } = await chats
     .from("conversations")
-    .select("id, owner_id, channel_account_id, participant_external_id, zernio_contact_id, tags")
+    .select("id, owner_id, channel_account_id, participant_external_id, zernio_contact_id, tags, tags_synced_at")
     .eq("id", conversationId)
     .maybeSingle();
   if (!conversation) return null;
@@ -350,6 +354,20 @@ async function resolveContactId(
   return null;
 }
 
+function scopeFor(row: { id: string; owner_id: string; channel_account_id: string }) {
+  return { owner: row.owner_id, account: row.channel_account_id, chat: row.id };
+}
+
+export async function chatOnHold(id: string) {
+  await requireUser();
+  if (process.env.VERCEL_ENV !== "production" || !z.uuid().safeParse(id).success) return false;
+  const { data } = await asChats(await createClient()).from("conversations")
+    .select("id,owner_id,channel_account_id").eq("id", id).eq("channel", "INSTAGRAM").maybeSingle();
+  if (!data) return false;
+  const { hold } = await readHold(createAdminClient(), scopeFor(data));
+  return !!hold && !hold.released;
+}
+
 const tagChangeSchema = z.object({ conversationId: z.uuid(), add: z.array(z.string()).max(10).default([]), remove: z.array(z.string()).max(10).default([]) });
 
 /**
@@ -371,6 +389,9 @@ export async function changeConversationTags(input: { conversationId: string; ad
   const found = await conversationWithKey(chats, parsed.data.conversationId);
   if (!found) return { ok: false, message: "No se encontró la conversación o su cuenta de Zernio." };
   const { conversation, account, apiKey } = found;
+  const resume = hasIntervention([...remove]) && account.channel === "INSTAGRAM";
+  const scope = scopeFor(conversation);
+  const prior = resume && process.env.VERCEL_ENV === "production" ? (await readHold(createAdminClient(), scope)).hold : null;
 
   let tags: string[];
   let contactId: string | null;
@@ -378,17 +399,29 @@ export async function changeConversationTags(input: { conversationId: string; ad
     contactId = await resolveContactId(apiKey, account, conversation);
     if (!contactId) return { ok: false, message: "Zernio todavía no tiene el contacto de esta persona. Probá sincronizar desde Configuración." };
     const current = (await getContact(apiKey, contactId)).tags;
-    const next = [...new Set([...current.filter((tag) => !remove.has(tag)), ...add])];
-    tags = (await setContactTags(apiKey, contactId, next)).tags;
+    const next = [...new Set([...current.filter((tag) => !remove.has(tag) && !(resume && hasIntervention([tag]))), ...add])];
+    tags = resume && !add.length && !hasIntervention(current) && remove.size === 1 ? current : (await setContactTags(apiKey, contactId, next)).tags;
   } catch (error) {
     return { ok: false, message: describeZernioError(error) };
   }
 
-  const { error } = await chats
+  const write = chats
     .from("conversations")
     .update({ zernio_contact_id: contactId, tags, tags_synced_at: new Date().toISOString() })
     .eq("id", conversation.id);
-  if (error) return { ok: false, message: "Se guardó en Zernio, pero no en ALTAB. Sincronizá para verla." };
+  const { error, data } = await (conversation.tags_synced_at ? write.eq("tags_synced_at", conversation.tags_synced_at)
+    : write.is("tags_synced_at", null)).select("id").maybeSingle();
+  if (error || !data) return { ok: false, message: "Cambió el contacto. Actualizá las etiquetas y volvé a intentar." };
+  try {
+    if (hasIntervention(tags)) await ensureIntervention(scope, !hasIntervention(conversation.tags));
+    else if (prior) {
+      const updated = await updateHold(createAdminClient(), scope, h =>
+        h && h.episode === prior.episode && !h.released ? { ...h, released: new Date().toISOString() } : null);
+      if (!updated?.released) return { ok: false, message: "Hay otra intervención pendiente. Actualizá el chat." };
+    }
+  } catch {
+    return { ok: false, message: "Se guardaron las etiquetas. Actualizá el chat para verificar la intervención." };
+  }
   return { ok: true, message: "Etiquetas actualizadas.", tags };
 }
 
@@ -405,6 +438,7 @@ export async function refreshConversationTags(conversationId: string): Promise<I
     const { tags } = await getContact(found.apiKey, contactId);
     const { error } = await chats.from("conversations").update({ zernio_contact_id: contactId, tags, tags_synced_at: new Date().toISOString() }).eq("id", conversationId);
     if (error) return { ok: false, message: "No se pudieron actualizar las etiquetas." };
+    if (hasIntervention(tags)) await ensureIntervention(scopeFor(found.conversation), !hasIntervention(found.conversation.tags));
     return { ok: true, message: "Etiquetas al día.", tags };
   } catch (error) {
     return { ok: false, message: describeZernioError(error) };

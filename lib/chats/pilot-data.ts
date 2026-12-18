@@ -6,6 +6,7 @@ import { pilotUnattendedInbound, type PilotSignals } from "@/lib/chats/pilot";
 import { matchesNewChatCutoff } from "@/lib/chats/pilot-hosted";
 import { isZernioAutomationReply, listMessagePage } from "@/lib/chats/zernio";
 import { decrypt } from "@/lib/crypto";
+import { hasIntervention } from "@/lib/openbot/intervention";
 import { createClient } from "@/lib/supabase/server";
 
 const CHAT_COLUMNS = "id, participant_name, participant_handle, last_message_at, last_message_preview, last_inbound_at, tags, follow_up_at, source_automation_id, created_at, zernio_conversation_id";
@@ -91,6 +92,7 @@ export async function readPilotCandidates(
     error,
     nextCursor: newChatsFrom && data?.length === CANDIDATE_PAGE_SIZE ? data.at(-1)!.id : null,
     candidates: (data ?? []).flatMap(({ messages, first_message, automated_messages, completed_runs, ...chat }) => {
+      if (hasIntervention(chat.tags)) return [];
       if (newChatsFrom && !matchesNewChatCutoff(newChatsFrom, chat.created_at, first_message[0]?.occurred_at)) return [];
       const turn = pilotUnattendedInbound(chat, [...messages].reverse(), now);
       if (!turn) return [];

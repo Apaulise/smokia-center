@@ -1,13 +1,13 @@
 "use client";
 
 import { AlarmClock, Check, ExternalLink, Loader2, Megaphone, Plus, RefreshCw, Tag, X } from "lucide-react";
-import { useState, useTransition, type ReactNode } from "react";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 
 import { LeadLink } from "@/components/leads/chats/conversation-actions";
 import { ChatTasks } from "@/components/leads/crm/chat-tasks";
 import { StageMark, TAG_DOT, TAG_TONE, TagChip } from "@/components/leads/chats/tag-chip";
 import type { TagLabelRow } from "@/lib/chats/db";
-import { changeConversationTags, refreshConversationTags, setConversationFollowUp } from "@/lib/chats/inbox-actions";
+import { changeConversationTags, chatOnHold, refreshConversationTags, setConversationFollowUp } from "@/lib/chats/inbox-actions";
 import type { ConversationListItem } from "@/lib/chats/queries";
 import { normalizeTag, orderTags, PRESET_TAGS, presetOf, stageOf } from "@/lib/chats/tag-view";
 import { cn } from "@/lib/utils";
@@ -98,6 +98,16 @@ export function ContactPanel({
   }
 
   const tags = conversation.tags ?? [];
+  const flagged = tags.some(tag => presetOf(tag)?.tag === "intervenir");
+  const [held, setHeld] = useState<string | null>(null);
+  useEffect(() => {
+    if (flagged || tagPending || !extrasReady) return;
+    let ignore = false;
+    chatOnHold(conversation.id).then(value => {
+      if (!ignore) setHeld(value ? conversation.id : null);
+    }).catch(() => { if (!ignore) setTagError("No se pudo verificar la pausa del agente."); });
+    return () => { ignore = true; };
+  }, [conversation.id, flagged, tagPending, extrasReady]);
   const views = orderTags(tags, labels);
   const stage = stageOf(tags, labels);
   // Las predefinidas tienen sus propios botones: acá sólo se sugieren las otras.
@@ -176,6 +186,14 @@ export function ContactPanel({
             ) : null
           }
         >
+          {extrasReady && (flagged || held === conversation.id) && (
+            <div className="grid gap-2 rounded-lm-sm border border-lm-line p-3 text-sm">
+              <strong>Agente en pausa</strong>
+              <p>Respondé vos. Al reactivarlo se quita Intervenir y se habilitan solo los próximos mensajes elegibles.</p>
+              <button type="button" disabled={tagPending} className="min-h-10 rounded-lm-sm bg-lm-raised font-medium text-lm-signal-text"
+                onClick={() => changeTags([], ["intervenir"])}>Reactivar agente</button>
+            </div>
+          )}
           {stage ? (
             <div className="flex items-center gap-2 text-[12.5px] text-lm-ink-2">
               <StageMark stage={stage} />
@@ -193,7 +211,7 @@ export function ContactPanel({
                   type="button"
                   aria-pressed={applied}
                   title={preset.hint}
-                  disabled={!extrasReady || tagPending}
+                  disabled={!extrasReady || tagPending || (applied && preset.tag === "intervenir")}
                   onClick={() => (applied ? changeTags([], matching) : changeTags([preset.tag], []))}
                   className={cn(
                     "inline-flex min-h-11 items-center gap-2 rounded-lm-sm border px-2.5 font-lm-sans text-[13px] transition-colors duration-150 ease-out active:bg-lm-ink/10 focus-visible:lm-focus disabled:opacity-55 xl:min-h-8 xl:text-[12.5px]",

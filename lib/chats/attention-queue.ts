@@ -50,6 +50,7 @@ export async function recordAttentionCase(input: { account: string; chat: string
     p_reason: input.reason, p_draft: input.draft, p_tags: input.tags,
   });
   if (error) console.error("No se pudo guardar la derivación de Instagram.", error.code);
+  return !error;
 }
 
 export async function updateAttentionCase(id: string, change: AttentionChange) {
