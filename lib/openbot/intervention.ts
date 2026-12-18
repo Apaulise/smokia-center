@@ -16,7 +16,8 @@ export const jobSchema = z.object({
 });
 export type Job = z.infer<typeof jobSchema>;
 export const holdSchema = z.object({
-  episode: z.uuid(), started: z.iso.datetime(), released: z.iso.datetime().optional(),
+  // PostgREST devuelve timestamptz con +00:00. También hay pausas ya guardadas con ese formato.
+  episode: z.uuid(), started: z.iso.datetime({ offset: true }), released: z.iso.datetime({ offset: true }).optional(),
   queued: z.boolean(), accepted: z.boolean(), linked: z.boolean(),
 });
 export type Hold = z.infer<typeof holdSchema>;

@@ -4,7 +4,7 @@ import { register } from "node:module";
 import { test } from "node:test";
 import { encrypt } from "../lib/crypto.ts";
 import { active, beginHold, readHold, updateHold } from "../lib/openbot/holds.ts";
-import { eventBody, hasIntervention, hookKey, hookSchema, notifyOpenBot, retryDelivery, DeliveryFailure, shouldPause } from "../lib/openbot/intervention.ts";
+import { eventBody, hasIntervention, holdSchema, hookKey, hookSchema, notifyOpenBot, retryDelivery, DeliveryFailure, shouldPause } from "../lib/openbot/intervention.ts";
 
 // Dentro de este archivo de prueba la cola no sale a Vercel y Supabase no tiene credenciales reales.
 const jobs = [];
@@ -27,6 +27,15 @@ Object.assign(process.env, {
 });
 const target = { url: "https://hooks.openbot.run/v1/webhooks/abc-example", secret: "whsec_" + randomBytes(32).toString("base64") };
 const scope = { owner: randomUUID(), chat: randomUUID(), account: randomUUID() };
+
+test("las pausas admiten timestamps de Supabase y las nuevas se crean en UTC canónico", () => {
+  const stamp = "2026-12-18T11:26:26.889+00:00";
+  const h = beginHold(null, stamp);
+  assert.equal(h.started, "2026-12-18T11:26:26.889Z");
+  assert.equal(holdSchema.parse({ ...h, started: stamp }).started, stamp);
+  assert.equal(beginHold(null, "2026-12-18T08:26:26.889-03:00").started, h.started);
+  assert.equal(holdSchema.safeParse({ ...h, started: "sin fecha" }).success, false);
+});
 
 test("pausa persistente, sin repetición tras reactivar ni cancelación por desetiquetado externo", () => {
   const start = "2026-01-01T00:00:00.000Z";

@@ -38,7 +38,7 @@ export async function updateHold(db: Db, scope: Scope, change: (prev: Hold | nul
 
 export function beginHold(previous: Hold | null, observed: string) {
   if (previous && (!previous.released || Date.parse(previous.released) >= Date.parse(observed))) return previous;
-  return { episode: randomUUID(), started: observed, queued: false, linked: false, accepted: false };
+  return { episode: randomUUID(), started: new Date(observed).toISOString(), queued: false, linked: false, accepted: false };
 }
 
 export function active(hold: Hold | null, episode: string): hold is Hold {
