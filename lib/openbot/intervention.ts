@@ -3,7 +3,7 @@ import { z } from "zod";
 
 // El token de lectura de prospectos nunca se usa para publicar eventos.
 export const hookSchema = z.object({
-  url: z.string().trim().regex(/^https:\/\/hooks\.openbot\.run\/v1\/webhooks\/[A-Za-z0-9_-]{8,256}$/),
+  url: z.string().trim().regex(/^https:\/\/(?:hooks|signal)\.openbot\.run\/v1\/webhooks\/[A-Za-z0-9_-]{8,256}$/),
   secret: z.string().trim().regex(/^whsec_[A-Za-z0-9+/]{43}=$/),
 });
 export type Hook = z.infer<typeof hookSchema>;

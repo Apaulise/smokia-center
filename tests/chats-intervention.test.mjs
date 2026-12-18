@@ -43,6 +43,15 @@ test("pausa persistente, sin repetición tras reactivar ni cancelación por dese
   assert.equal(active(beginHold(released, later), h.episode), false);
 });
 
+test("admite los endpoints de OpenBot y rechaza dominios ajenos, URLs con secreto y HTTP", () => {
+  const url = target.url.replace("hooks.", "signal.");
+  assert.equal(hookSchema.safeParse({ ...target, url }).success, true);
+  for (const invalid of [url.replace("signal.", "other."), url.replace(".run/", ".run.invalid/"),
+    url.replace("https:", "http:"), url + "/secret", url + "?token=123", url.replace(".run/", ".run@other.test/")]) {
+    assert.equal(hookSchema.safeParse({ ...target, url: invalid }).success, false);
+  }
+});
+
 test("firma el cuerpo exacto, restringe el destino y distingue una prueba de una alerta", async () => {
   assert.equal(hookSchema.safeParse({ ...target, url: target.url.replace(".run/", ".run.invalid/") }).success, false);
   const event = randomUUID();
