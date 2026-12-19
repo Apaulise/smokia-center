@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createWebhook, deleteWebhook, listAccounts, updateWebhookEvents } from "../lib/chats/zernio.ts";
 
 import {
   extractAccountId,
@@ -10,6 +11,67 @@ import {
 } from "../lib/chats/webhook.ts";
 
 const SECRET = "s3cr3t-de-prueba";
+
+const subscription = { name: "ALTAB inbox", url: "https://crm.example.test/api/zernio/webhook", secret: SECRET };
+
+test("mensajes por cuenta, etiquetas por perfil sin accountIds y baja conjunta", async t => {
+  const webhooks = [];
+  const deleted = [];
+  const edits = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url.pathname.endsWith("/accounts")) return Response.json({ accounts: [
+      { _id: "ig1", platform: "instagram", profileId: { _id: "p1" } },
+      { _id: "ig2", platform: "instagram", profileId: "p1" },
+    ] });
+    if (options.method === "GET") return Response.json({ webhooks });
+    if (options.method === "DELETE") deleted.push(url.searchParams.get("webhookId"));
+    if (options.method === "PUT") edits.push(JSON.parse(options.body));
+    if (options.method !== "POST") return Response.json({});
+    const webhook = { _id: "w" + webhooks.length, ...JSON.parse(options.body) };
+    webhooks.push(webhook);
+    return Response.json({ webhook });
+  });
+  const accounts = await listAccounts("demo", "instagram");
+  const { id } = await createWebhook("demo", { ...subscription, accounts });
+  const [main, tags] = webhooks;
+  assert.deepEqual(main.accountIds, ["ig1", "ig2"]);
+  assert.ok(main.events.includes("workflow.run.completed") && main.events.includes("message.received"));
+  assert.equal(main.events.some(e => e.startsWith("contact.")), false);
+  assert.equal(tags.accountIds, undefined);
+  assert.deepEqual(tags.profileIds, ["p1"]);
+  assert.deepEqual(tags.events, ["contact.tag_added", "contact.tag_removed"]);
+  assert.equal(tags.secret, SECRET);
+  assert.equal(tags.url, subscription.url + "?tagsFor=" + id);
+  await updateWebhookEvents("demo", id);
+  assert.equal(edits.length, 0);
+  main.events.push("contact.tag_added", "another.event");
+  await updateWebhookEvents("demo", id);
+  assert.ok(edits[0].events.includes("another.event") && !edits[0].events.includes("contact.tag_added"));
+  webhooks.push({ ...tags, _id: "unrelated", url: subscription.url + "?tagsFor=other" });
+  await deleteWebhook("demo", id);
+  assert.deepEqual(deleted, [tags._id, id]);
+});
+
+test("no registra una suscripción global sin perfil y revierte si falla la segunda alta", async t => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    calls.push([options.method, url.searchParams.get("webhookId")]);
+    if (calls.length === 2) return Response.json({}, { status: 422 });
+    return Response.json({ webhook: { _id: "new" } });
+  });
+  await assert.rejects(createWebhook("demo", { ...subscription, accounts: [{ id: "ig", profileId: null }] }));
+  assert.equal(calls.length, 0);
+  await assert.rejects(createWebhook("demo", { ...subscription, accounts: [{ id: "ig", profileId: "profile" }] }));
+  assert.deepEqual(calls, [["POST", null], ["POST", null], ["DELETE", "new"]]);
+});
+
+test("los eventos de perfil de Zernio se procesan sin account y con la firma de la conexión", () => {
+  for (const event of ["contact.tag_removed", "contact.tag_added"]) {
+    const body = { id: "delivery", event, contact: { id: "maty" }, profiles: [{ id: "p" }], tag: "intervenir" };
+    assert.equal(extractAccountId(JSON.stringify(body)), null);
+    assert.deepEqual(parseWebhookEvent(body), { kind: "contact_tags", contactId: "maty", tag: "intervenir", added: event === "contact.tag_added" });
+  }
+});
 
 // Basado en el ejemplo de https://docs.zernio.com/webhooks/inbox/message-received
 function messageEvent(overrides = {}) {

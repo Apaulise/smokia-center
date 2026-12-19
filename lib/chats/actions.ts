@@ -90,7 +90,7 @@ const connectSchema = z.object({
 
 /**
  * Conecta las cuentas de Instagram del workspace de Zernio de esta API key:
- * valida la key, registra UN webhook firmado con un secreto que generamos acá,
+ * valida la key, registra los webhooks firmados de mensajes y etiquetas,
  * guarda todo cifrado y trae el historial. La API key y el secreto no vuelven al
  * cliente.
  */
@@ -138,18 +138,11 @@ export async function connectZernio(_prev: ChatActionState, formData: FormData):
           name: "ALTAB inbox",
           url: `${appUrl!.replace(/\/$/, "")}/api/zernio/webhook`,
           secret: webhookSecret,
-          accountIds: accounts.map((account) => account.id),
+          accounts,
         })
       ).id;
     } catch (error) {
       return { ok: false, message: `No se pudo registrar el webhook en Zernio. ${describeZernioError(error)}` };
-    }
-    for (const id of previousIds) {
-      try {
-        await deleteWebhook(apiKey, id);
-      } catch {
-        // Si ya no existe o no se puede borrar, no frena la reconexión.
-      }
     }
   }
 
@@ -196,6 +189,13 @@ export async function connectZernio(_prev: ChatActionState, formData: FormData):
       context: contextOf({ id: accountRow.id, owner_id: user.id, team_id: accountRow.team_id, channel: "INSTAGRAM", zernio_account_id: account.id }),
       apiKey,
     });
+  }
+
+  // Retirar el par anterior sólo después de guardar la nueva conexión.
+  if (webhookId) {
+    for (const id of previousIds) {
+      if (id !== webhookId) await deleteWebhook(apiKey, id).catch(() => undefined);
+    }
   }
 
   // Salud y primer traído del historial, cuenta por cuenta. Si el token de Meta está vencido
@@ -346,7 +346,7 @@ export async function disconnectChannelAccount(accountId: string): Promise<ChatA
   const account = await ownedAccount(chats, user.id, accountId);
   if (!account) return { ok: false, message: "No se encontró la cuenta, o no es tuya." };
 
-  // El webhook es uno por conexión: sólo se borra en Zernio si ninguna otra cuenta lo usa.
+  // Los dos webhooks se retiran juntos al desconectar la última cuenta.
   const { data: secret } = await chats.from("channel_secrets").select("api_key_encrypted, webhook_id").eq("channel_account_id", account.id).maybeSingle();
   if (secret?.webhook_id) {
     const { count } = await chats

@@ -134,6 +134,7 @@ const accountsSchema = z.looseObject({
     z.looseObject({
       _id: z.string(),
       platform: z.string(),
+      profileId: z.union([z.string(), z.object({ _id: z.string() })]).nullish(),
       username: z.string().nullish(),
       displayName: z.string().nullish(),
       isActive: z.boolean().optional(),
@@ -143,6 +144,7 @@ const accountsSchema = z.looseObject({
 
 export type ZernioAccount = {
   id: string;
+  profileId: string | null;
   platform: string;
   username: string | null;
   displayName: string | null;
@@ -154,6 +156,7 @@ export async function listAccounts(apiKey: string, platform?: string): Promise<Z
   const { accounts } = parse(accountsSchema, json, "la lista de cuentas");
   return accounts.map((account) => ({
     id: account._id,
+    profileId: typeof account.profileId === "string" ? account.profileId : account.profileId?._id ?? null,
     platform: account.platform,
     username: account.username ?? null,
     displayName: account.displayName ?? null,
@@ -358,37 +361,77 @@ export const WEBHOOK_EVENTS = [
   "conversation.control_changed",
   "account.connected",
   "account.disconnected",
-  // §1.26: etiquetas que ponen los workflows y ejecuciones de cada pieza.
-  "contact.tag_added",
-  "contact.tag_removed",
   "workflow.run.started",
   "workflow.run.completed",
   "workflow.run.failed",
 ] as const;
 
+// contact.tag_* trae profiles y contact, sin account. Con accountIds, Zernio
+// descarta estos eventos antes de intentar el POST, incluso con la firma válida.
+const CONTACT_EVENTS = ["contact.tag_added", "contact.tag_removed"] as const;
+const TAG_HOOK_NAME = "ALTAB · etiquetas de contactos";
+const tagsUrl = (url: string, id: string) => url + "?tagsFor=" + encodeURIComponent(id);
+
 const webhookCreatedSchema = z.looseObject({
   webhook: z.looseObject({ _id: z.string() }),
 });
 
-export async function createWebhook(
+async function registerWebhook(
   apiKey: string,
-  input: { name: string; url: string; secret: string; accountIds: string[] },
+  input: { name: string; url: string; secret: string } & (
+    { accountIds: string[]; events: typeof WEBHOOK_EVENTS } |
+    { profileIds: string[]; events: typeof CONTACT_EVENTS }
+  ),
 ): Promise<{ id: string }> {
   const json = await request(apiKey, "POST", "/webhooks/settings", {
-    body: {
-      name: input.name.slice(0, 50),
-      url: input.url,
-      secret: input.secret,
-      events: [...WEBHOOK_EVENTS],
-      accountIds: input.accountIds,
-      isActive: true,
-    },
+    body: { ...input, name: input.name.slice(0, 50), isActive: true },
   });
   return { id: parse(webhookCreatedSchema, json, "el webhook creado").webhook._id };
 }
 
-export async function deleteWebhook(apiKey: string, webhookId: string): Promise<void> {
+async function removeEndpoint(apiKey: string, webhookId: string) {
   await request(apiKey, "DELETE", "/webhooks/settings", { query: { webhookId } });
+}
+
+export async function createWebhook(apiKey: string, input: {
+  name: string; url: string; secret: string; accounts: Pick<ZernioAccount, "id" | "profileId">[];
+}) {
+  const { accounts, ...base } = input;
+  const profileIds = [...new Set(accounts.map(a => a.profileId).filter((id): id is string => !!id))];
+  if (!accounts.length || accounts.some(a => !a.id || !a.profileId)) {
+    throw new ZernioError(422, "Falta el perfil de Instagram para configurar las etiquetas.");
+  }
+  const primary = await registerWebhook(apiKey, { ...base, accountIds: accounts.map(a => a.id), events: WEBHOOK_EVENTS });
+  try {
+    await registerWebhook(apiKey, {
+      name: TAG_HOOK_NAME, url: tagsUrl(base.url, primary.id), secret: base.secret, profileIds, events: CONTACT_EVENTS,
+    });
+    return primary;
+  } catch (error) {
+    await removeEndpoint(apiKey, primary.id).catch(() => undefined);
+    throw error;
+  }
+}
+
+// Una conexión conserva el id principal en channel_secrets. Sólo administramos
+// su pareja exacta, nunca los otros endpoints del workspace de Zernio.
+async function readEndpoints(apiKey: string, webhookId: string) {
+  const schema = z.object({ webhooks: z.array(z.object({
+    _id: z.string(), name: z.string().nullish(), url: z.string(), events: z.array(z.string()), isActive: z.boolean(),
+    accountIds: z.array(z.string()).optional(), profileIds: z.array(z.string()).optional(),
+  })) });
+  const { webhooks } = parse(schema, await request(apiKey, "GET", "/webhooks/settings"), "los webhooks");
+  const parent = webhooks.find(h => h._id === webhookId);
+  const tags = parent && webhooks.find(h => h.name === TAG_HOOK_NAME && h.url === tagsUrl(parent.url, parent._id)
+    && !h.accountIds?.length && h.profileIds?.length && h.events.length === CONTACT_EVENTS.length
+    && CONTACT_EVENTS.every(event => h.events.includes(event)));
+  return { parent, tags };
+}
+
+export async function deleteWebhook(apiKey: string, webhookId: string): Promise<void> {
+  const { tags } = await readEndpoints(apiKey, webhookId);
+  if (tags) await removeEndpoint(apiKey, tags._id);
+  await removeEndpoint(apiKey, webhookId);
 }
 
 // ── Contactos y etiquetas (§1.26) ───────────────────────────────────────────
@@ -634,7 +677,15 @@ export async function deleteWorkflow(apiKey: string, workflowId: string): Promis
 
 /** Cambia los eventos de un webhook ya registrado (para sumar los de §1.26 sin reconectar). */
 export async function updateWebhookEvents(apiKey: string, webhookId: string): Promise<void> {
-  await request(apiKey, "PUT", "/webhooks/settings", { body: { webhookId, events: [...WEBHOOK_EVENTS], isActive: true } });
+  const { parent, tags } = await readEndpoints(apiKey, webhookId);
+  // Mantener la suscripción anterior si todavía no existe la de perfil.
+  const events = new Set<string>([...WEBHOOK_EVENTS, ...(parent?.events ?? [])]);
+  for (const event of CONTACT_EVENTS) {
+    if (tags?.isActive) events.delete(event);
+    else events.add(event);
+  }
+  if (parent?.isActive && parent.events.length === events.size && parent.events.every(event => events.has(event))) return;
+  await request(apiKey, "PUT", "/webhooks/settings", { body: { webhookId, events: [...events], isActive: true } });
 }
 
 // ── Perfil (para crear workflows y automatizaciones de comentario) ─────────
