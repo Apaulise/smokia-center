@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { appendSample, calibrateClock, incomingTimes, pollDelay, summarize } from "../lib/chats/latency.ts";
 import { attentionTags, suggestedFollowUpAt } from "../lib/chats/attention.ts";
 import { CHAT_PILOT_HUB_PATH, chatPilotAccess, evaluatePilotChat, pilotAutoReplyDecision, pilotContextGap, pilotInvitationAcknowledged, pilotMeetingOpportunity, pilotRevision, pilotTrialCanReview, pilotUnattendedInbound, resolvePilotContext } from "../lib/chats/pilot.ts";
 import { pilotTrainingCriteria } from "../lib/chats/pilot-training.ts";
@@ -39,6 +40,37 @@ import { describeTag, filterTags, labelMap, normalizeTag, orderTags, PRESET_TAGS
 import { downmix, encodeWav, resample } from "../lib/chats/wav.ts";
 
 const NOW = Date.parse("2026-11-14T18:00:00Z");
+test("la medición separa persistencia y pantalla, sin historial ni relojes inválidos", () => {
+  assert.deepEqual(incomingTimes(1000, 1600, 1700, 800), { storage: 600, render: 100, incoming: 700 });
+  assert.equal(incomingTimes(1000, 1600, 1700, 1200), null);
+  assert.equal(incomingTimes(1000, 1600, 1500, 800), null);
+  assert.equal(incomingTimes(1000, NaN, 1500, 800), null);
+});
+
+test("el reloj del navegador se ajusta al servidor sin sumar el tiempo de consulta", () => {
+  const sample = calibrateClock(null, 5000, 6100, 2550, 3550);
+  assert.deepEqual(sample, { offset: -2500, transit: 100 });
+  assert.equal(calibrateClock(sample, 5000, 6200, 2600, 3600), sample);
+  assert.equal(calibrateClock(sample, 5000, 6200, 0, 0), sample);
+  assert.equal(calibrateClock(null, 5000, 9500, 2550, 3550), null);
+});
+
+test("respaldo adaptativo y métricas acotadas por sesión", () => {
+  assert.deepEqual(["live", "connecting", "recovering", "offline"].map(pollDelay), [20000, 10000, 10000, null]);
+  let samples = {};
+  for (let i = 0; i <= 100; i++) samples = appendSample(samples, "send", i);
+  assert.equal(samples.send.length, 100);
+  assert.equal(appendSample(samples, "send", -1), samples);
+  assert.deepEqual(summarize(samples.send), { last: 100, median: 50, p95: 95 });
+  assert.equal(summarize([]), null);
+});
+
+test("un eco antiguo no pisa una lectura más reciente", () => {
+  const sent = { id: "id", updated_at: "2026-12-19T19:00:00Z", delivery_status: "sent" };
+  const read = { ...sent, updated_at: "2026-12-19T19:00:05Z", delivery_status: "read" };
+  assert.deepEqual(upsertThreadMessage([read], sent), [read]);
+});
+
 const hoursAgo = (h) => new Date(NOW - h * 3_600_000).toISOString();
 
 test("solo un DM anterior de una automatización de Zernio habilita el siguiente mensaje", () => {
@@ -274,6 +306,12 @@ test("Realtime: actualiza y reordena, saca lo archivado y pide recargar si la co
   assert.equal(moved[0].unread_count, 2);
   assert.deepEqual(moved[0].tags, ["mofu"]);
   assert.deepEqual(applyConversationChange(items, { id: "a", status: "ARCHIVADA" }, "activas").map((x) => x.id), ["b"]);
+  const fresh = applyConversationChange(items, {
+    id: "new", status: "ACTIVA", owner_id: "o", channel_account_id: "a",
+    channel: "INSTAGRAM", last_message_at: hoursAgo(0), unread_count: 1,
+  }, "activas");
+  assert.equal(fresh[0].id, "new");
+  assert.equal(fresh[0].unread_count, 1);
   assert.equal(applyConversationChange(items, { id: "z", status: "ACTIVA" }, "activas"), null);
 });
 

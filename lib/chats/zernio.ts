@@ -227,20 +227,20 @@ const conversationsSchema = z.looseObject({
       instagramProfile: instagramProfileSchema,
     }),
   ),
-  pagination: z.looseObject({ hasMore: z.boolean().optional() }).optional(),
+  pagination: z.looseObject({ hasMore: z.boolean().optional(), nextCursor: z.string().nullish() }).optional(),
 });
 
 export type ZernioConversation = z.infer<typeof conversationsSchema>["data"][number];
 
 export async function listConversations(
   apiKey: string,
-  params: { accountId: string; platform?: string; limit?: number },
-): Promise<{ conversations: ZernioConversation[]; hasMore: boolean }> {
+  params: { accountId: string; platform?: string; limit?: number; cursor?: string },
+): Promise<{ conversations: ZernioConversation[]; hasMore: boolean; nextCursor: string | null }> {
   const json = await request(apiKey, "GET", "/inbox/conversations", {
-    query: { accountId: params.accountId, platform: params.platform, limit: params.limit ?? 100, sortOrder: "desc" },
+    query: { accountId: params.accountId, platform: params.platform, limit: params.limit ?? 100, sortOrder: "desc", cursor: params.cursor },
   });
   const parsed = parse(conversationsSchema, json, "las conversaciones");
-  return { conversations: parsed.data, hasMore: parsed.pagination?.hasMore === true };
+  return { conversations: parsed.data, hasMore: parsed.pagination?.hasMore === true, nextCursor: parsed.pagination?.hasMore ? parsed.pagination.nextCursor ?? null : null };
 }
 
 const attachmentSchema = z.looseObject({

@@ -23,7 +23,7 @@
 
 import { after, NextResponse, type NextRequest } from "next/server";
 
-import { asChats, type ChatChannel } from "@/lib/chats/db";
+import { asChats, type ChannelAccountRow, type ChannelSecretRow, type ChatChannel } from "@/lib/chats/db";
 import { runChatAssistant } from "@/lib/chats/assistant";
 import { ingestWebhookEvent, type AccountContext } from "@/lib/chats/ingest";
 import { applyContactTagEvent, recordWorkflowRun, syncWorkflowTags } from "@/lib/chats/tags";
@@ -40,6 +40,7 @@ const MAX_TEST_SECRETS = 20;
 const unauthorized = () => NextResponse.json({ error: "No autorizado." }, { status: 401 });
 
 export async function POST(request: NextRequest) {
+  const started = Date.now();
   const rawBody = await request.text();
   if (rawBody.length > MAX_BODY_BYTES) {
     return NextResponse.json({ error: "Body demasiado grande." }, { status: 413 });
@@ -58,19 +59,17 @@ export async function POST(request: NextRequest) {
 
   try {
     if (zernioAccountId) {
-      const { data } = await db
-        .from("channel_accounts")
-        .select("id, owner_id, team_id, channel, zernio_account_id")
+      // Una lectura para la cuenta y su secreto. Verificar ambas claves antes de descifrar.
+      type Secret = Pick<ChannelSecretRow, "owner_id" | "channel_account_id" | "webhook_secret_encrypted" | "api_key_encrypted">;
+      type SignedAccount = Pick<ChannelAccountRow, "id" | "owner_id" | "team_id" | "channel" | "zernio_account_id">;
+      const { data, error } = await db.from("channel_accounts")
+        .select("id, owner_id, team_id, channel, zernio_account_id, channel_secrets(owner_id, channel_account_id, webhook_secret_encrypted, api_key_encrypted)")
         .eq("zernio_account_id", zernioAccountId)
-        .maybeSingle();
+        .maybeSingle().overrideTypes<SignedAccount & { channel_secrets: Secret | Secret[] | null }, { merge: false }>();
+      if (error) return NextResponse.json({ error: "No se pudo consultar la cuenta." }, { status: 503 });
       if (!data) return unauthorized();
-
-      const { data: secretRow } = await db
-        .from("channel_secrets")
-        .select("webhook_secret_encrypted, api_key_encrypted")
-        .eq("channel_account_id", data.id)
-        .eq("owner_id", data.owner_id)
-        .maybeSingle();
+      const secrets = Array.isArray(data.channel_secrets) ? data.channel_secrets : [data.channel_secrets];
+      const secretRow = secrets.find(row => row?.owner_id === data.owner_id && row.channel_account_id === data.id);
       if (!secretRow) return unauthorized();
 
       if (!verifySignature(rawBody, signature, decrypt(secretRow.webhook_secret_encrypted))) return unauthorized();
@@ -172,6 +171,12 @@ export async function POST(request: NextRequest) {
   if (!account) return unauthorized();
 
   const result = await ingestWebhookEvent(db, account, event);
+  if (event.kind === "message") {
+    console.info("inbox.webhook", {
+      direction: event.message.direction, receivedAfterMs: started - Date.parse(event.message.occurredAt),
+      ingestMs: Date.now() - started, outcome: result.ok ? result.changed ? "saved" : "duplicate" : "error",
+    });
+  }
   if (!result.ok) {
     console.error("zernio webhook: no se pudo procesar", event.kind, result.error);
     return NextResponse.json({ error: result.error }, { status: 500 });

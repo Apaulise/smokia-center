@@ -15,6 +15,7 @@ import {
   Users,
 } from "lucide-react";
 import Link from "next/link";
+import { IntentLink } from "@/components/shell/intent-link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 
@@ -351,7 +352,7 @@ function ChildNav({
         const Icon = child.icon;
 
         return (
-          <Link
+          <IntentLink
             key={child.href}
             href={child.href}
             onClick={onNavigate}
@@ -374,7 +375,7 @@ function ChildNav({
             <span className={cn("min-w-0 flex-1 truncate", collapsed && "lg:hidden")}>{child.label}</span>
             {badge ? <span className={cn("shrink-0 font-mono text-[11px] text-lm-ink-3 empty:hidden",
               collapsed && "lg:absolute lg:top-1.5 lg:right-1.5 lg:size-1.5 lg:overflow-hidden lg:rounded-full lg:bg-lm-signal lg:text-transparent")}>{badge}</span> : null}
-          </Link>
+          </IntentLink>
         );
       })}
     </div>

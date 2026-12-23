@@ -44,11 +44,13 @@ export async function runChatAssistant(
     const history = descending.slice().reverse().map(({ direction, origin, body }) => ({
       direction, origin, text: body?.slice(0, 650) ?? "[mensaje sin texto]",
     }));
+    const start = performance.now();
     const proposal = await reviewInstagramChat(apiKey, {
       etiquetasVigentes: prioritizedSignals(conversation.tags),
       notaInterna: conversation.follow_up_note?.slice(0, 280) ?? null,
       mensajes: history,
     });
+    console.info("inbox.assistant", { modelMs: Math.round(performance.now() - start), sinceMessageMs: Date.now() - Date.parse(source) });
     const result = applyRoutingSignals({
       ...proposal, meetingEvidence: pilotMeetingOpportunity(proposal, newest),
     }, conversation.tags);
@@ -73,6 +75,7 @@ export async function runChatAssistant(
     }).eq("conversation_id", scope.id).eq("claim_id", claim);
     return saveError ? "error" : "ready";
   } catch {
+    console.warn("inbox.assistant", { outcome: "error", sinceMessageMs: Date.now() - Date.parse(source) });
     return "error";
   }
 }

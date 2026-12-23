@@ -169,8 +169,27 @@ export function applyConversationChange(
 
   if (index === -1) {
     if (row.status !== wanted) return items;
-    // Conversación nueva: falta el nombre del lead (otra tabla). Mejor pedir la lista.
-    return null;
+    // El evento completo ya permite mostrar el chat. El índice trae el nombre
+    // del lead y el asistente en la siguiente conciliación, respetando RLS.
+    if (typeof row.owner_id !== "string" || typeof row.channel_account_id !== "string" ||
+        row.channel !== "INSTAGRAM" || typeof row.last_message_at !== "string") return null;
+    const added: ConversationListItem = {
+      id, owner_id: row.owner_id, channel_account_id: row.channel_account_id, channel: "INSTAGRAM",
+      status: wanted, participant_handle: null, participant_name: null, participant_picture: null,
+      participant_external_id: null, lead_id: null, last_message_at: row.last_message_at,
+      last_message_preview: null, last_inbound_at: null, unread_count: 0, thread_owner: null,
+      participant_profile: null, zernio_contact_id: null, tags: [], follow_up_at: null, follow_up_note: null,
+      source_automation_id: null, lead_name: null, lead_status: null,
+    };
+    for (const key of PATCHABLE) {
+      if (key in row) (added as Record<string, unknown>)[key] = row[key];
+    }
+    if (!Array.isArray(added.tags)) added.tags = [];
+    const at = time(added.last_message_at);
+    const position = items.findIndex(item => !item.last_message_at || time(item.last_message_at) < at);
+    const next = items.slice();
+    next.splice(position < 0 ? next.length : position, 0, added);
+    return next;
   }
 
   const current = items[index];
@@ -187,8 +206,16 @@ export function applyConversationChange(
   const next = { ...current, ...patch };
   if (next.status !== wanted) return items.filter((item) => item.id !== id);
   const updated = items.slice();
-  updated[index] = next;
-  return sortItems(updated);
+  if (next.last_message_at === current.last_message_at) {
+    updated[index] = next;
+    return updated;
+  }
+  // La lista ya está ordenada. Reubicar sólo el hilo modificado.
+  updated.splice(index, 1);
+  const timestamp = time(next.last_message_at);
+  const pos = updated.findIndex(item => !Number.isNaN(timestamp) && (!item.last_message_at || time(item.last_message_at) < timestamp));
+  updated.splice(pos < 0 ? updated.length : pos, 0, next);
+  return updated;
 }
 
 /** Un mensaje del hilo en la pantalla: el que vino de la base, o uno optimista que todavía se está mandando. */
@@ -207,7 +234,10 @@ export type ThreadMessage = ChatMessageView & {
  */
 export function upsertThreadMessage(messages: ThreadMessage[], incoming: ThreadMessage): ThreadMessage[] {
   if (messages.some((message) => message.id === incoming.id)) {
-    return messages.map((message) => (message.id === incoming.id ? { ...message, ...incoming, local: incoming.local } : message));
+    return messages.map((message) => {
+      if (message.id !== incoming.id || Date.parse(message.updated_at) > Date.parse(incoming.updated_at)) return message;
+      return { ...message, ...incoming, local: incoming.local };
+    });
   }
   if (!incoming.local && incoming.direction === "OUT") {
     const twin = messages.findIndex(

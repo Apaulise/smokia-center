@@ -9,6 +9,7 @@ import { z } from "zod";
 import { upsertInstagramLead } from "@/lib/automation/instagram-intake";
 import { runChatAssistant } from "@/lib/chats/assistant";
 import { asChats, type ChannelAccountRow, type ChatsClient, type ConversationRow, type QuickReplyRow } from "@/lib/chats/db";
+import { repairHistory } from "@/lib/chats/history-repair";
 import { syncChannelAccount, type AccountContext, type SyncResult } from "@/lib/chats/ingest";
 import { previewOf } from "@/lib/chats/format";
 import { fileKindOf } from "@/lib/chats/quick-replies";
@@ -384,7 +385,7 @@ const sendTextSchema = z.object({
 });
 
 /** Lo que devuelve un envío: el mensaje ya guardado, para reemplazar la burbuja optimista. */
-export type SendResult = { ok: boolean; message: string; sent?: ChatMessageView };
+export type SendResult = { ok: boolean; message: string; sent?: ChatMessageView; providerMs?: number };
 
 type Outgoing =
   | { kind: "text"; text: string }
@@ -406,20 +407,19 @@ async function deliver(conversationId: string, clientId: string, outgoing: Outgo
   const { data: conversation } = await chats.from("conversations").select("*").eq("id", conversationId).maybeSingle();
   if (!conversation) return { ok: false, message: "No se encontró la conversación." };
 
-  const { data: account } = await chats
-    .from("channel_accounts")
-    .select("id, zernio_account_id, status")
-    .eq("id", conversation.channel_account_id)
-    .maybeSingle();
+  const [{ data: account }, apiKey] = await Promise.all([
+    chats.from("channel_accounts").select("id, zernio_account_id, status").eq("id", conversation.channel_account_id).maybeSingle(),
+    readApiKey(chats, conversation.channel_account_id),
+  ]);
   if (!account) return { ok: false, message: "No se encontró la cuenta de esta conversación." };
   if (account.status !== "ACTIVA") return { ok: false, message: "La cuenta está desconectada: reconectala en Zernio antes de responder." };
 
   const window = replyWindow(conversation.last_inbound_at);
   if (!canReply(window)) return { ok: false, message: windowLabel(window) };
 
-  const apiKey = await readApiKey(chats, account.id);
   if (!apiKey) return { ok: false, message: "No se pudo leer la API key de Zernio de esta cuenta." };
 
+  const providerStart = performance.now();
   let platformMessageId: string | null = null;
   try {
     const sent = await sendMessage(apiKey, conversation.zernio_conversation_id, {
@@ -431,8 +431,9 @@ async function deliver(conversationId: string, clientId: string, outgoing: Outgo
     });
     platformMessageId = sent.messageId;
   } catch (error) {
-    return { ok: false, message: describeZernioError(error) };
+    return { ok: false, message: describeZernioError(error), providerMs: performance.now() - providerStart };
   }
+  const providerMs = performance.now() - providerStart;
 
   const now = new Date().toISOString();
   const body = outgoing.kind === "text" ? outgoing.text : null;
@@ -470,10 +471,10 @@ async function deliver(conversationId: string, clientId: string, outgoing: Outgo
     if (echoed) saved = echoed as ChatMessageView;
   } else if (insertError) {
     // El mensaje ya salió hacia Instagram; sólo falló dejar el registro.
-    return { ok: true, message: "Enviado a Instagram, pero no se pudo guardar en el historial. Sincronizá para verlo." };
+    return { ok: true, providerMs, message: "Enviado a Instagram, pero no se pudo guardar en el historial. Sincronizá para verlo." };
   }
 
-  await chats
+  const previewUpdate = chats
     .from("conversations")
     .update({ last_message_at: now, last_message_preview: previewOf(body, attachments as unknown as Json), unread_count: 0 })
     .eq("id", conversation.id)
@@ -489,15 +490,16 @@ async function deliver(conversationId: string, clientId: string, outgoing: Outgo
   // Sólo el dueño de la cuenta puede escribir sobre SUS leads (RLS): si respondió el socio, no se espeja.
   if (conversation.lead_id && conversation.owner_id === user.id) {
     const mirrored = outgoing.kind === "media" ? `[${MEDIA_NOUN[outgoing.type]}] ${outgoing.label}` : outgoing.text;
-    await mirrorReplyToLead(chats, user.id, conversation.lead_id, mirrored, now);
+    await Promise.all([previewUpdate, mirrorReplyToLead(chats, user.id, conversation.lead_id, mirrored, now)]);
     // La ficha del lead muestra el contacto nuevo; la bandeja no se revalida: se actualiza sola.
     revalidatePath(`/leads/${conversation.lead_id}`);
-  }
+  } else await previewUpdate;
 
   return {
     ok: true,
     message: window.state === "human_agent" ? "Enviado (fuera de las 24 h, con etiqueta de agente humano)." : "Enviado.",
     sent: saved,
+    providerMs,
   };
 }
 
@@ -732,7 +734,7 @@ const syncingTags = new Set<string>();
 // hechas antes de §1.26 reciben los eventos de etiquetas sin apretar "Sincronizar".
 const webhookRefreshed = new Set<string>();
 
-export async function pollInboxNow(): Promise<{ ok: boolean; health?: TagSyncResult[] }> {
+export async function pollInboxNow(): Promise<{ ok: boolean; health?: TagSyncResult[]; imported?: number; retryAfter?: number }> {
   const user = await requireUser();
   const chats = asChats(await createClient());
   // RLS: sólo las cuentas propias y las que el socio compartió.
@@ -762,6 +764,8 @@ export async function pollInboxNow(): Promise<{ ok: boolean; health?: TagSyncRes
 
   let ok = true;
   const health: TagSyncResult[] = [];
+  let imported = 0;
+  let retryAfter = 0;
   for (const account of accounts) {
     try {
       const apiKey = await readApiKey(chats, account.id);
@@ -788,10 +792,13 @@ export async function pollInboxNow(): Promise<{ ok: boolean; health?: TagSyncRes
         });
       }
       const result = await syncChannelAccount(writer, context, apiKey, { maxFetches: POLL_MAX_FETCHES });
-      if (result.error) {
+      imported += result.messages;
+      if (result.rateLimited) retryAfter = Math.max(retryAfter, result.retryAfter ?? 60);
+      if (result.error || result.rateLimited) {
         ok = false;
         continue;
       }
+      after(() => repairHistory(writer, context, apiKey, result));
       if (!webhookRefreshed.has(account.id)) {
         webhookRefreshed.add(account.id);
         await refreshWebhookEvents(chats, account.id, apiKey);
@@ -800,5 +807,5 @@ export async function pollInboxNow(): Promise<{ ok: boolean; health?: TagSyncRes
       ok = false;
     }
   }
-  return { ok, health };
+  return { ok, health, imported, retryAfter };
 }

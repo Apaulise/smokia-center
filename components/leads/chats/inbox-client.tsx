@@ -8,10 +8,11 @@ import { ChatThread, type ThreadState } from "@/components/leads/chats/chat-thre
 import { ContactPanel, type AutomationSummary } from "@/components/leads/chats/contact-panel";
 import { ConversationList } from "@/components/leads/chats/conversation-list";
 import type { ComposerQuickReplies } from "@/components/leads/chats/message-composer";
+import { useInboxMetrics } from "@/components/leads/chats/inbox-metrics";
 import { useInboxRealtime } from "@/components/leads/chats/use-inbox-realtime";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { loadConversationList, loadOlderMessages, markConversationRead, pollInboxNow, sendChatAttachment, sendChatText, setConversationArchived } from "@/lib/chats/actions";
+import { type pollInboxNow, type SendResult, loadOlderMessages, sendChatAttachment, sendChatText, setConversationArchived } from "@/lib/chats/actions";
 import type { TagLabelRow } from "@/lib/chats/db";
 import { previewOf } from "@/lib/chats/format";
 import { applyConversationChange, filterCounts, filterItems, sortItems, tagsInUse, upsertThreadMessage, type ThreadMessage } from "@/lib/chats/inbox";
@@ -22,6 +23,13 @@ import { fileKindOf, type QuickReplyView } from "@/lib/chats/quick-replies";
 import { filterTags, labelMap } from "@/lib/chats/tag-view";
 import { replyWindow } from "@/lib/chats/window";
 import { cn } from "@/lib/utils";
+
+// El visto local no debe bloquear el envío de un DM en la cola de Server Actions.
+function markConversationRead(id: string) {
+  return fetch("/api/chats/sync?read=" + encodeURIComponent(id), {
+    method: "POST", headers: { "x-inbox-sync": "1" },
+  }).catch(() => null);
+}
 
 const FILTER_VALUES: ConversationFilter[] = ["todas", "sin_leer", "por_responder", "ventana", "seguimiento", "archivadas"];
 const PANEL_KEY = "smokia.chats.panel";
@@ -43,7 +51,7 @@ function isWideInbox() {
  * un audio o ver una miniatura sigue funcionando.
  */
 const PREVIEW_REFRESH_MS = 45 * 60_000;
-const MESSAGE_KEYS: Array<keyof ChatMessageView> = ["id", "direction", "origin", "sent_by", "body", "attachments", "delivery_status", "standby", "edited", "deleted", "occurred_at"];
+const MESSAGE_KEYS: Array<keyof ChatMessageView> = ["id", "direction", "origin", "sent_by", "body", "attachments", "delivery_status", "standby", "edited", "deleted", "occurred_at", "created_at", "updated_at"];
 
 type UrlState = { c: string | null; f: ConversationFilter; q: string; t: string | null };
 
@@ -84,6 +92,11 @@ function mergeThread(previous: ThreadState | undefined, detail: ConversationDeta
   let messages = detail.messages as ThreadMessage[];
   let hasOlder = detail.hasOlder;
   if (previous) {
+    const cached = new Map(previous.messages.map(m => [m.id, m]));
+    messages = messages.map(m => {
+      const prior = cached.get(m.id);
+      return prior && Date.parse(prior.updated_at) > Date.parse(m.updated_at) ? prior : m;
+    });
     const ids = new Set(messages.map((message) => message.id));
     const oldestFresh = messages[0] ? Date.parse(messages[0].occurred_at) : Number.POSITIVE_INFINITY;
     const older = previous.messages.filter((message) => !message.local && !ids.has(message.id) && Date.parse(message.occurred_at) < oldestFresh);
@@ -91,7 +104,10 @@ function mergeThread(previous: ThreadState | undefined, detail: ConversationDeta
       messages = [...older, ...messages];
       hasOlder = previous.hasOlder;
     }
-    for (const local of previous.messages.filter((message) => message.local)) messages = upsertThreadMessage(messages, local);
+    // Una lectura iniciada antes de un evento Realtime no debe borrar el DM que acaba de entrar.
+    for (const local of previous.messages) {
+      if (local.local || (!ids.has(local.id) && Date.parse(local.occurred_at) >= oldestFresh)) messages = upsertThreadMessage(messages, local);
+    }
   }
   return { detail, messages, hasOlder };
 }
@@ -104,7 +120,7 @@ function mergeThread(previous: ThreadState | undefined, detail: ConversationDeta
  *  · enviar, archivar, marcar leído, etiquetar y agendar son optimistas;
  *  · Realtime parcha la fila o el mensaje que cambió.
  * El servidor sigue siendo la fuente de verdad: cada hilo se revalida al
- * abrirlo y la lista se vuelve a pedir al reconectarse o cada 45 s.
+ * abrirlo y la lista se vuelve a pedir al reconectarse o cada 20 s (10 s si se cae Realtime).
  */
 export function InboxClient({
   initial,
@@ -143,6 +159,10 @@ export function InboxClient({
   const [tag, setTag] = useState<string | null>(initialTag);
   const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId);
   const [threads, setThreads] = useState<Record<string, ThreadState>>(() => (initialDetail ? { [initialDetail.conversation.id]: mergeThread(undefined, initialDetail) } : {}));
+  const thread = selectedId ? threads[selectedId] : undefined;
+  const metrics = useInboxMetrics(selectedId, thread?.messages);
+  const { record, calibrate } = metrics;
+  const [lastSync, setLastSync] = useState<number | null>(null);
   const [missing, setMissing] = useState<Set<string>>(() => new Set(initialSelectedId && !initialDetail ? [initialSelectedId] : []));
   const [threadErrors, setThreadErrors] = useState<Set<string>>(() => new Set());
   const wideInbox = useSyncExternalStore(subscribeWideInbox, isWideInbox, () => false);
@@ -157,6 +177,7 @@ export function InboxClient({
   const [now, setNow] = useState(() => Date.now());
   const [listLoading, startListLoading] = useTransition();
 
+  const fetchedAt = useRef(new Map<string, number>());
   const inflight = useRef(new Map<string, Promise<void>>());
   const searchRef = useRef<HTMLInputElement>(null);
   const inboxRef = useRef<HTMLDivElement>(null);
@@ -238,23 +259,55 @@ export function InboxClient({
     });
   }, []);
 
+  const listRequests = useRef(new Map<ConversationScope, AbortController>());
   const reloadList = useCallback(
     (targetScope: ConversationScope = scope) => {
       startListLoading(async () => {
-        const result = await loadConversationList(targetScope, versions.current[targetScope]).catch(() => null);
+        listRequests.current.get(targetScope)?.abort();
+        const controller = new AbortController();
+        listRequests.current.set(targetScope, controller);
+        const generation = versions.current;
+        const params = new URLSearchParams({ scope: targetScope, version: generation[targetScope] ?? "" });
+        const start = Date.now();
+        const result: InboxList | "unchanged" | null = await fetch("/api/chats/sync?" + params, {
+          cache: "no-store", signal: controller.signal,
+        }).then(res => {
+          if (!res.ok) return null;
+          calibrate(start, res);
+          return res.json();
+        }).catch(() => null);
+        if (controller.signal.aborted) return;
+        listRequests.current.delete(targetScope);
         if (result === "unchanged") {
           setListErrors(old => old[targetScope] ? { ...old, [targetScope]: false } : old);
           return;
         }
         setListErrors(old => ({ ...old, [targetScope]: !result || result.incomplete }));
         if (!result || result.incomplete) return;
+        if (generation !== versions.current) {
+          // Durante la lectura pudo llegar un DM. No retroceder la vista previa.
+          const merge = (current: ConversationListItem[] | null) => {
+            if (!current) return result.items;
+            const index = new Map(result.items.map(item => [item.id, item]));
+            for (const item of current) {
+              const old = index.get(item.id);
+              if (!old || (item.last_message_at && (!old.last_message_at || Date.parse(item.last_message_at) > Date.parse(old.last_message_at)))) {
+                index.set(item.id, item);
+              }
+            }
+            return sortItems([...index.values()]);
+          };
+          if (targetScope === "archivadas") setArchivedItems(merge);
+          else setActiveItems(merge);
+          return;
+        }
         versions.current[targetScope] = result.version;
         setExtrasReady(result.extrasReady);
         if (targetScope === "archivadas") setArchivedItems(result.items);
         else setActiveItems(result.items);
       });
     },
-    [scope],
+    [scope, calibrate],
   );
 
   // ── Hilos ──────────────────────────────────────────────────────────────────
@@ -263,6 +316,7 @@ export function InboxClient({
     const running = inflight.current.get(id);
     if (running) return running;
     setThreadErrors((current) => current.has(id) ? new Set([...current].filter((key) => key !== id)) : current);
+    const start = performance.now();
     const task = fetch(`/api/chats/thread?c=${encodeURIComponent(id)}`, { cache: "no-store" })
       .then(async (response): Promise<ConversationDetail | null> => {
         if (response.status === 404) return null;
@@ -274,11 +328,13 @@ export function InboxClient({
           setMissing((current) => new Set(current).add(id));
           return;
         }
+        fetchedAt.current.set(id, performance.now());
+        record("thread", performance.now() - start);
         setMissing((current) => current.has(id) ? new Set([...current].filter((key) => key !== id)) : current);
         setThreads((current) => ({ ...current, [id]: mergeThread(current[id], detail) }));
         // La fila de la lista se pone al día con la del hilo (es más fresca).
         const fresh = detail.conversation;
-        const apply = (items: ConversationListItem[]) => items.map((item) => item.id === id ? {
+        const apply = (items: ConversationListItem[]) => items.map((item) => item.id === id && (!item.last_message_at || Date.parse(item.last_message_at) <= Date.parse(fresh.last_message_at ?? "")) ? {
           ...item, ...fresh, lead_name: fresh.lead_name ?? item.lead_name, lead_status: fresh.lead_status ?? item.lead_status,
           unread_count: item.unread_count === 0 && item.last_message_at === fresh.last_message_at ? 0 : fresh.unread_count,
         } : item);
@@ -294,7 +350,7 @@ export function InboxClient({
       });
     inflight.current.set(id, task);
     return task;
-  }, []);
+  }, [record]);
 
   const prefetch = useCallback(
     (id: string) => {
@@ -323,8 +379,9 @@ export function InboxClient({
         else window.history.replaceState(null, "", url);
       }
       if (!id) return;
-      // Lo que hay en memoria se ve en el acto; igual se revalida por detrás.
-      void fetchThread(id);
+      // No repetir la lectura que acaba de terminar por hover o foco.
+      const fetched = fetchedAt.current.get(id);
+      if (fetched === undefined || performance.now() - fetched > 1500) void fetchThread(id);
       markRead(id);
     },
     [filter, search, tag, markRead, fetchThread],
@@ -390,45 +447,69 @@ export function InboxClient({
   // ── Realtime ───────────────────────────────────────────────────────────────
 
   const resyncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /**
-   * Antes de releer lo que ya tenemos en la base, le pide a Zernio lo nuevo
-   * (`pollInboxNow`). Es lo que mantiene la bandeja al día sin que nadie
-   * toque "Sincronizar": en development es la única vía (Zernio no llega a
-   * localhost), y en producción es la red de seguridad del webhook.
-   */
-  const scheduleResync = useCallback(() => {
-    if (resyncTimer.current) clearTimeout(resyncTimer.current);
-    resyncTimer.current = setTimeout(() => {
-      void pollInboxNow().then(setSync, () => setSync({ ok: false })).finally(() => {
-        reloadList("activas");
-        if (archivedItems !== null) reloadList("archivadas");
-        if (selectedId) void fetchThread(selectedId);
-      });
-    }, 400);
-  }, [reloadList, archivedItems, selectedId, fetchThread]);
-
-  // Al abrir la pantalla, una sincronización inmediata: no hay que esperar el primer sondeo.
+  const nextPoll = useRef(0);
+  const polling = useRef<AbortController | null>(null);
+  const refreshInbox = useRef(() => {});
   useEffect(() => {
-    scheduleResync();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    refreshInbox.current = () => {
+      reloadList("activas");
+      if (archivedItems !== null) reloadList("archivadas");
+      if (selectedId) void fetchThread(selectedId);
+    };
+  }, [reloadList, archivedItems, selectedId, fetchThread]);
+  useEffect(() => {
+    const requests = listRequests.current;
+    return () => {
+      if (resyncTimer.current) clearTimeout(resyncTimer.current);
+      resyncTimer.current = null;
+      polling.current?.abort();
+      polling.current = null;
+      for (const request of requests.values()) request.abort();
+    };
   }, []);
 
-  useInboxRealtime({
+  const scheduleResync = useCallback(() => {
+    if (resyncTimer.current) return;
+    resyncTimer.current = setTimeout(() => {
+      resyncTimer.current = null;
+      if (document.visibilityState !== "visible" || !navigator.onLine) return;
+      // La base sigue disponible aunque Zernio esté lento. Nunca superponer dos barridos.
+      refreshInbox.current();
+      if (polling.current || Date.now() < nextPoll.current) return;
+      nextPoll.current = Date.now() + 9000;
+      const controller = new AbortController();
+      polling.current = controller;
+      const timeout = setTimeout(() => controller.abort(), 30_000);
+      void fetch("/api/chats/sync", {
+        method: "POST", headers: { "x-inbox-sync": "1" }, signal: controller.signal,
+      }).then(async response => {
+        if (!response.ok) throw new Error("sync");
+        const result: Awaited<ReturnType<typeof pollInboxNow>> = await response.json();
+        if (polling.current !== controller) return;
+        if (result.retryAfter) nextPoll.current = Date.now() + result.retryAfter * 1000;
+        setSync(result);
+        if (result.ok) setLastSync(Date.now());
+        if (result.imported && document.visibilityState === "visible") refreshInbox.current();
+      }).catch(() => {
+        if (polling.current === controller) setSync({ ok: false });
+      }).finally(() => {
+        clearTimeout(timeout);
+        if (polling.current === controller) polling.current = null;
+      });
+    }, 120);
+  }, []);
+
+  const connection = useInboxRealtime({
     onConversation(row) {
       versions.current = {};
       const id = typeof row.id === "string" ? row.id : null;
       if (!id) return;
-      let unknown = false;
-      setActiveItems((items) => {
-        const next = applyConversationChange(items, row, "activas");
-        if (next === null) {
-          unknown = true;
-          return items;
-        }
-        return next;
-      });
-      setArchivedItems((items) => (items ? (applyConversationChange(items, row, "archivadas") ?? items) : items));
-      if (unknown) scheduleResync();
+      const added = (row.status === "ACTIVA" && !activeItems.some(item => item.id === id)) ||
+        (row.status === "ARCHIVADA" && archivedItems && !archivedItems.some(item => item.id === id));
+      setActiveItems(items => applyConversationChange(items, row, "activas") ?? items);
+      setArchivedItems(items => items ? applyConversationChange(items, row, "archivadas") ?? items : items);
+      // Evitar otro barrido de miles de filas cuando Realtime trajo el hilo completo.
+      if (added && (!row.owner_id || !row.channel_account_id || row.channel !== "INSTAGRAM")) scheduleResync();
       setThreads((current) => {
         const thread = current[id];
         if (!thread) return current;
@@ -448,6 +529,7 @@ export function InboxClient({
       const conversationId = typeof row.conversation_id === "string" ? row.conversation_id : null;
       const message = toMessage(row);
       if (!conversationId || !message) return;
+      metrics.receipt(message.id, message.delivery_status);
       setThreads((current) => {
         const thread = current[conversationId];
         if (!thread) return current;
@@ -467,7 +549,8 @@ export function InboxClient({
     });
   }
 
-  function settleLocal(conversationId: string, localId: string, result: { ok: boolean; message: string; sent?: ChatMessageView }) {
+  function settleLocal(conversationId: string, localId: string, start: number, result: SendResult) {
+    metrics.confirm(start, result);
     const sent = result.ok ? result.sent : undefined;
     function confirmedConversation(item: ConversationListItem) {
       if (!sent || item.id !== conversationId || (item.last_message_at && Date.parse(item.last_message_at) > Date.parse(sent.occurred_at))) {
@@ -514,6 +597,8 @@ export function InboxClient({
       edited: false,
       deleted: false,
       occurred_at: new Date().toISOString(),
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
       local: "sending",
       clientId,
     };
@@ -521,10 +606,11 @@ export function InboxClient({
 
   function sendText(conversationId: string, text: string, clientId = crypto.randomUUID()) {
     const local = optimistic(conversationId, clientId, text, []);
+    const start = performance.now();
     pushLocal(conversationId, local);
     void sendChatText({ conversationId, text, clientId }).then(
-      (result) => settleLocal(conversationId, local.id, result),
-      () => settleLocal(conversationId, local.id, { ok: false, message: "Se cortó la conexión. Reintentá." }),
+      (result) => settleLocal(conversationId, local.id, start, result),
+      () => settleLocal(conversationId, local.id, start, { ok: false, message: "Se cortó la conexión. Reintentá." }),
     );
   }
 
@@ -533,10 +619,11 @@ export function InboxClient({
     const type = reply.kind === "AUDIO" ? "audio" : fileKindOf(reply.mime) === "image" ? "image" : "file";
     const attachments = [type === "audio" ? { type } : { type, filename: reply.fileName ?? reply.title }];
     const local = { ...optimistic(conversationId, clientId, null, attachments), quickReplyId: reply.id } as ThreadMessage & { quickReplyId: string };
+    const start = performance.now();
     pushLocal(conversationId, local);
     void sendChatAttachment({ conversationId, quickReplyId: reply.id, clientId }).then(
-      (result) => settleLocal(conversationId, local.id, result),
-      () => settleLocal(conversationId, local.id, { ok: false, message: "Se cortó la conexión. Reintentá." }),
+      (result) => settleLocal(conversationId, local.id, start, result),
+      () => settleLocal(conversationId, local.id, start, { ok: false, message: "Se cortó la conexión. Reintentá." }),
     );
   }
 
@@ -714,7 +801,6 @@ export function InboxClient({
 
   // ── Render ─────────────────────────────────────────────────────────────────
 
-  const thread = selectedId ? threads[selectedId] : undefined;
   const selectedItem = selectedId ? (thread?.detail.conversation ?? activeItems.find((item) => item.id === selectedId) ?? archivedItems?.find((item) => item.id === selectedId)) : undefined;
   const listed = activeItems.find(item => item.id === selectedId) ?? archivedItems?.find(item => item.id === selectedId);
   const panelConversation = thread && {
@@ -762,14 +848,16 @@ export function InboxClient({
 
   return (
     <div ref={inboxRef} className={cn("grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] lg:grid-cols-[340px_minmax(0,1fr)]", selectedId && "lm-chat-active", showPanel && "xl:grid-cols-[340px_minmax(0,1fr)_300px]")}>
+      {metrics.dialog(connection, lastSync)}
       <aside className={cn("min-h-0 min-w-0 lg:border-r lg:border-lm-line", selectedId ? "hidden lg:block" : "")}>
         <ConversationList
           items={visible}
+          connection={metrics.trigger(connection)}
           health={sync?.health}
           syncError={sync?.ok === false}
           listError={Boolean(listErrors[scope])}
           selectedId={selectedId}
-          onSelect={(id) => select(id)}
+          onSelect={select}
           onPrefetch={prefetch}
           filter={filter}
           onFilterChange={changeFilter}
@@ -792,6 +880,7 @@ export function InboxClient({
           <div key={thread.detail.conversation.id} className="lm-chat-thread h-full min-h-0">
             <ChatThread
               thread={thread}
+              connection={metrics.trigger(connection, true)}
               onSend={(text) => sendText(thread.detail.conversation.id, text)}
               onRetry={(message) => retry(thread.detail.conversation.id, message)}
               onLoadOlder={() => loadOlder(thread.detail.conversation.id)}

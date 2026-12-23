@@ -161,6 +161,7 @@ export async function POST(request: Request) {
   if (!snapshot.autoReply) return reply(review);
 
   const holdForTeam = data.data.holdForTeam === true;
+  const started = performance.now();
   const delivery = await deliverPilotReply(scope.db, scope.account, snapshot.chatId, snapshot.turn, review, holdForTeam,
     scope.local ? undefined : async () => {
       const current = await readScope(request);
@@ -168,6 +169,10 @@ export async function POST(request: Request) {
         && current.newChatsFrom === scope.newChatsFrom
         && current.canAutoReply(snapshot.chatId, snapshot.turn.inbound.occurred_at);
     });
+  console.info("inbox.agent", {
+    delivery, dispatchMs: Math.round(performance.now() - started),
+    sinceInboundMs: Date.now() - Date.parse(snapshot.turn.inbound.occurred_at),
+  });
   const meetingEvidence = holdForTeam || !review.tags.includes("agenda") ? null : review.meetingEvidence;
   const kind = handoffReason(delivery, meetingEvidence);
   if (!scope.local && !holdForTeam && kind) {

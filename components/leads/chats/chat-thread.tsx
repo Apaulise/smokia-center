@@ -74,7 +74,7 @@ const Bubble = memo(function Bubble({
   const delivery = outgoing && !message.local ? deliveryLabel(message.delivery_status) : null;
 
   return (
-    <div className={cn("flex flex-col gap-1", outgoing ? "items-end" : "items-start", message.local === "sending" && "opacity-70")}>
+    <div id={"dm-" + message.id} className={cn("flex flex-col gap-1", outgoing ? "items-end" : "items-start", message.local === "sending" && "opacity-70")}>
       <div
         className={cn(
           "min-w-0 max-w-[min(34rem,88%)] rounded-lm-md px-3 py-2 text-[15px] leading-[1.45] whitespace-pre-wrap wrap-anywhere lg:max-w-[min(34rem,85%)] lg:text-[13.5px]",
@@ -167,7 +167,9 @@ export function ChatThread({
   quickReplies,
   now,
   onAssistantReview,
+  connection,
 }: {
+  connection: React.ReactNode;
   thread: ThreadState;
   onSend: (text: string) => void;
   onRetry: (message: ThreadMessage) => void;
@@ -234,6 +236,7 @@ export function ChatThread({
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          {connection}
           <IconButton size="sm" aria-label={archived ? "Volver a la bandeja" : "Archivar (E)"} title={archived ? "Volver a la bandeja" : "Archivar · E"} onClick={onArchive} className="max-lg:size-11 max-lg:rounded-full">
             {archived ? <ArchiveRestore className="size-3.5" strokeWidth={1.5} /> : <Archive className="size-3.5" strokeWidth={1.5} />}
           </IconButton>

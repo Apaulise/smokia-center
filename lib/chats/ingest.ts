@@ -91,11 +91,12 @@ async function ensureConversation(
   db: ChatsClient,
   account: AccountContext,
   seed: ConversationSeed,
+  deferLead = false,
 ): Promise<{ row: ConversationRow; created: boolean } | null> {
   const existing = await findConversation(db, account, seed.zernioConversationId);
   if (existing) return { row: existing, created: false };
 
-  const leadId = account.channel === "INSTAGRAM" ? await findLeadByInstagramHandle(db, account.ownerId, seed.participantHandle) : null;
+  const leadId = !deferLead && account.channel === "INSTAGRAM" ? await findLeadByInstagramHandle(db, account.ownerId, seed.participantHandle) : null;
 
   const insert: ConversationInsert = {
     owner_id: account.ownerId,
@@ -157,7 +158,7 @@ async function ingestMessage(
     participantName: conversation.participantName,
     participantPicture: conversation.participantPicture,
     profile: conversation.profile,
-  });
+  }, true); // Primero guardar el DM. El enlace por @ se resuelve una sola vez en el patch.
   if (!ensured) return { ok: false, error: "No se pudo guardar la conversación." };
   const { row: current } = ensured;
 
@@ -324,10 +325,14 @@ export async function ingestWebhookEvent(
 export type SyncOptions = {
   /** Tope de conversaciones cuyos mensajes se piden en una corrida (la API de Zernio limita por minuto). */
   maxFetches?: number;
+  cursor?: string;
+  historical?: boolean;
   now?: () => Date;
 };
 
 export type SyncResult = {
+  nextCursor?: string | null;
+  retryAfter?: number;
   conversations: number;
   messages: number;
   /** Conversaciones que quedaron sin traer su historial: volver a sincronizar. */
@@ -378,9 +383,8 @@ function listedRow(account: AccountContext, conversationId: string, message: Zer
 }
 
 /**
- * Trae de Zernio las conversaciones más recientes de la cuenta (hasta 100: el
- * listado no pagina) y, de cada una cuyo historial falta o quedó atrás, sus
- * mensajes. Sirve para el backfill al conectar, para el botón "Sincronizar" y
+ * Procesa una página de conversaciones. El barrido histórico persiste el cursor
+ * por cuenta fuera de este método y tiene un presupuesto propio de mensajes. Sirve para el backfill al conectar, para el botón "Sincronizar" y
  * para el cron que repara webhooks perdidos.
  *
  * Es idempotente y corta sin romper si Zernio limita el ritmo (429): lo que no
@@ -398,22 +402,49 @@ export async function syncChannelAccount(
 
   let listed: ZernioConversation[];
   try {
-    ({ conversations: listed } = await listConversations(apiKey, {
+    const page = await listConversations(apiKey, {
+      cursor: options.cursor,
       accountId: account.zernioAccountId,
       platform: account.channel.toLowerCase(),
       limit: 100,
-    }));
+    });
+    listed = page.conversations.filter(r => !r.accountId || r.accountId === account.zernioAccountId);
+    result.nextCursor = page.nextCursor;
+    if (page.hasMore && (!page.nextCursor || page.nextCursor === options.cursor)) {
+      result.error = "Zernio no devolvió un cursor nuevo.";
+      return result;
+    }
   } catch (error) {
     result.error = error instanceof ZernioError ? error.message : "No se pudo leer la lista de conversaciones.";
+    if (error instanceof ZernioError && error.retryAfter) result.retryAfter = error.retryAfter;
     result.rateLimited = error instanceof ZernioError && error.status === 429;
     return result;
   }
 
+  // Hasta 100 hilos por sondeo. Descartar los que están al día en una lectura
+  // acotada al dueño y la cuenta. Ante error, conservar la verificación individual.
+  const ids = listed.filter(item => item.platform === account.channel.toLowerCase()).map(item => item.id);
+  const { data: known } = ids.length ? await db.from("conversations")
+    .select("zernio_conversation_id,history_synced_at,last_message_at")
+    .eq("owner_id", account.ownerId).eq("channel_account_id", account.id)
+    .in("zernio_conversation_id", ids) : { data: [] };
+  const currentTimes = new Map((known ?? []).filter(row => row.history_synced_at)
+    .map(row => [row.zernio_conversation_id, row.last_message_at]));
   let fetches = 0;
   for (const item of listed) {
     // Conversaciones de otro tipo de hilo (p. ej. carpeta de solicitudes) no se espejan.
     if (item.platform !== account.channel.toLowerCase()) continue;
 
+    const last = currentTimes.get(item.id);
+    const updated = Date.parse(item.updatedTime ?? "");
+    if (last && Number.isFinite(updated) && updated <= Date.parse(last) + 1000) {
+      result.conversations += 1;
+      continue;
+    }
+    if (options.historical && fetches >= maxFetches) {
+      result.pending++;
+      continue;
+    }
     const ensured = await ensureConversation(db, account, {
       zernioConversationId: item.id,
       participantExternalId: item.participantId ?? null,
@@ -424,7 +455,7 @@ export async function syncChannelAccount(
       unreadCount: item.unreadCount ?? 0,
       threadOwner: item.threadControl === "other" ? "other" : null,
     });
-    if (!ensured) continue;
+    if (!ensured) { result.pending++; continue; }
     result.conversations += 1;
     const current = ensured.row;
 
@@ -450,6 +481,7 @@ export async function syncChannelAccount(
     } catch (error) {
       if (error instanceof ZernioError && error.status === 429) {
         result.rateLimited = true;
+        result.retryAfter = error.retryAfter ?? 60;
         result.pending += 1;
         // Con el límite alcanzado, lo que queda no se intenta: se cuenta como pendiente.
         const remaining = listed.length - listed.indexOf(item) - 1;
@@ -491,9 +523,16 @@ export async function syncChannelAccount(
     } else if (!current.last_message_at && item.updatedTime) {
       patch.last_message_at = new Date(item.updatedTime).toISOString();
     }
-    await db.from("conversations").update(patch).eq("id", current.id).eq("owner_id", account.ownerId);
+    // Un webhook más nuevo puede llegar mientras esperamos la API.
+    let update = db.from("conversations").update(patch).eq("id", current.id).eq("owner_id", account.ownerId);
+    if (options.historical) update = current.last_message_at
+      ? update.eq("last_message_at", current.last_message_at)
+      : update.is("last_message_at", null);
+    const { error: updateError } = await update;
+    if (updateError) result.pending++;
   }
 
+  if (options.historical) return result;
   await db
     .from("channel_accounts")
     .update({ last_synced_at: now.toISOString() })

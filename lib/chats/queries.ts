@@ -146,7 +146,7 @@ export async function listConversations(scope: ConversationScope = "activas"): P
 
 export type ChatMessageView = Pick<
   MessageRow,
-  "id" | "direction" | "origin" | "sent_by" | "body" | "attachments" | "delivery_status" | "standby" | "edited" | "deleted" | "occurred_at"
+  "id" | "direction" | "origin" | "sent_by" | "body" | "attachments" | "delivery_status" | "standby" | "edited" | "deleted" | "occurred_at" | "created_at" | "updated_at"
 >;
 
 export type ConversationAccountView = Pick<ChannelAccountView, "id" | "handle" | "display_name" | "status" | "status_detail" | "isOwner" | "owner_id">;
@@ -166,7 +166,7 @@ export type ConversationDetail = {
   assistant?: { enabled: boolean; review: AssistantResult | null };
 };
 
-export const MESSAGE_COLUMNS = "id, direction, origin, sent_by, body, attachments, delivery_status, standby, edited, deleted, occurred_at";
+export const MESSAGE_COLUMNS = "id, direction, origin, sent_by, body, attachments, delivery_status, standby, edited, deleted, occurred_at, created_at, updated_at";
 /** Lo que se dibuja al abrir un hilo. Lo anterior se pide con "Ver anteriores". */
 export const THREAD_PAGE = 60;
 

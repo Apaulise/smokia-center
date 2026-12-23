@@ -1,7 +1,7 @@
 "use client";
 
 import { AlarmClock, CornerDownLeft, Link2, Loader2, Search, X } from "lucide-react";
-import { memo, type RefObject, useState } from "react";
+import { memo, type RefObject, useEffect, useRef, useState } from "react";
 import { tagStatus } from "@/lib/chats/tag-status";
 import type { TagSyncResult } from "@/lib/chats/tags";
 
@@ -34,6 +34,7 @@ type Counts = Partial<Record<ConversationFilter, number>>;
 export function ConversationList({
   items,
   health,
+  connection,
   syncError,
   listError,
   selectedId,
@@ -54,6 +55,7 @@ export function ConversationList({
   now,
 }: {
   items: ConversationListItem[];
+  connection: React.ReactNode;
   health?: TagSyncResult[];
   syncError: boolean;
   listError: boolean;
@@ -169,10 +171,13 @@ export function ConversationList({
             );
           })}
         </div>
+        <div className="flex items-center justify-between gap-2">
         <div role={status.warning ? "alert" : "status"} className={cn("flex items-center gap-1.5 text-xs", status.warning ? "text-lm-danger" : "text-lm-ink-2")}>
           <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", status.warning ? "bg-lm-danger" : health?.length ? "bg-lm-success" : "bg-lm-ink-3")} />
           {status.text}
           {status.warning && <a href="/configuracion" className="ml-auto underline">Revisar</a>}
+        </div>
+        {connection}
         </div>
       </div>
 
@@ -215,6 +220,8 @@ const ConversationRow = memo(function ConversationRow({
   labels: Map<string, TagLabelRow>;
   now: number;
 }) {
+  const hover = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(hover.current), []);
   const unread = item.unread_count > 0;
   const title = item.participant_name || (item.participant_handle ? `@${item.participant_handle}` : "Sin nombre");
   const waiting = awaitingReply(item);
@@ -231,7 +238,11 @@ const ConversationRow = memo(function ConversationRow({
         type="button"
         data-conversation-id={item.id}
         onClick={() => onSelect(item.id)}
-        onPointerEnter={() => onPrefetch(item.id)}
+        onPointerEnter={event => {
+          if (event.pointerType === "mouse") hover.current = setTimeout(() => onPrefetch(item.id), 90);
+        }}
+        onPointerLeave={() => clearTimeout(hover.current)}
+        onPointerDown={() => onPrefetch(item.id)}
         onFocus={() => onPrefetch(item.id)}
         aria-current={active ? "true" : undefined}
         className={cn(

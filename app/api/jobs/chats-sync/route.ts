@@ -11,6 +11,7 @@ import { after, NextResponse, type NextRequest } from "next/server";
 import { recoverChatAssistantReviews } from "@/lib/chats/assistant";
 import { syncContentAttribution } from "@/lib/chats/content-attribution-sync";
 import { asChats } from "@/lib/chats/db";
+import { repairHistory } from "@/lib/chats/history-repair";
 import { syncChannelAccount, type AccountContext } from "@/lib/chats/ingest";
 import { reconcileTags } from "@/lib/chats/tag-health";
 import type { TagSyncResult } from "@/lib/chats/tags";
@@ -65,6 +66,7 @@ export async function GET(request: NextRequest) {
         console.warn("chats-sync: no se pudo completar la atribución de Instagram");
       }),
     ]);
+    after(() => repairHistory(db, context, apiKey, result));
     summary.push({
       tags,
       account: account.id,

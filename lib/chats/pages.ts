@@ -5,7 +5,7 @@ export async function readById<T extends { id: string }>(
   const rows: T[] = [];
   let cursor: string | null = null;
   for (;;) {
-    const batch = await page(cursor, 500);
+    const batch = await page(cursor, 1000);
     if (!batch.length) return rows;
     const next = batch[batch.length - 1].id;
     if (!next || (cursor && next <= cursor)) throw new Error("La página de conversaciones no avanzó.");

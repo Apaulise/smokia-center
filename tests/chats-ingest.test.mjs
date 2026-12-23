@@ -82,6 +82,14 @@ class FakeQuery {
     this.filters.push((row) => valueAt(row, column) === value);
     return this;
   }
+  is(column, value) {
+    this.filters.push(row => (row[column] ?? null) === value);
+    return this;
+  }
+  in(column, values) {
+    this.filters.push((row) => values.includes(valueAt(row, column)));
+    return this;
+  }
   gt(column, value) {
     this.filters.push((row) => valueAt(row, column) > value);
     return this;
@@ -383,6 +391,57 @@ function mockZernio({ conversations: listed, messagesByConversation, rateLimitOn
 
 const listedConversation = (id, updatedTime, extra = {}) => ({ id, platform: "instagram", participantId: `p-${id}`, participantName: `Persona ${id}`, lastMessage: "x", updatedTime, unreadCount: 0, ...extra });
 const listedMessage = (id, direction, text, at, extra = {}) => ({ id, direction, message: text, sentAt: at, attachments: [], ...extra });
+
+test("el historial sigue el cursor, aísla cuentas y no duplica mensajes", async () => {
+  const db = new FakeDb();
+  const date = "2026-11-12T12:00:00Z";
+  const page = [listedConversation("c1", date), listedConversation("c2", date, { accountId: "otra" })];
+  const urls = [];
+  globalThis.fetch = async input => {
+    const url = new URL(input);
+    urls.push(url);
+    if (url.pathname.endsWith("/messages")) return Response.json({ messages: [listedMessage("m", "incoming", "Hola", date)] });
+    return Response.json({ data: page, pagination: { hasMore: true, nextCursor: "siguiente" } });
+  };
+  const options = { cursor: "pagina-2", historical: true, maxFetches: 5 };
+  const result = await syncChannelAccount(db, ACCOUNT_A, "key", options);
+  assert.equal(urls[0].searchParams.get("cursor"), "pagina-2");
+  assert.equal(result.nextCursor, "siguiente");
+  assert.equal(result.messages, 1);
+  assert.equal(conversations(db).length, 1);
+  assert.equal(conversations(db)[0].last_inbound_at, new Date(date).toISOString());
+  assert.equal((await syncChannelAccount(db, ACCOUNT_A, "key", options)).messages, 0);
+  assert.equal(messages(db).length, 1);
+});
+
+test("no procesa dos veces el mismo cursor y comunica la espera de Zernio", async () => {
+  const db = new FakeDb();
+  globalThis.fetch = async () => Response.json({ data: [], pagination: { hasMore: true, nextCursor: "repetido" } });
+  assert.ok((await syncChannelAccount(db, ACCOUNT_A, "key", { cursor: "repetido" })).error);
+  globalThis.fetch = async () => Response.json({}, { status: 429, headers: { "retry-after": "82" } });
+  assert.equal((await syncChannelAccount(db, ACCOUNT_A, "key")).retryAfter, 82);
+});
+
+test("el respaldo descarta 100 hilos al día con una sola consulta de conversaciones", async () => {
+  const stamp = "2026-11-12T12:00:00.000Z";
+  const list = Array.from({ length: 100 }, (_, i) => listedConversation("c" + i, stamp));
+  const db = new FakeDb({ conversations: list.map(item => ({
+    owner_id: ACCOUNT_A.ownerId, channel_account_id: ACCOUNT_A.id, zernio_conversation_id: item.id,
+    history_synced_at: stamp, last_message_at: stamp,
+  })) });
+  const calls = mockZernio({ conversations: list, messagesByConversation: {} });
+  const from = db.from.bind(db);
+  let reads = 0;
+  db.from = table => {
+    if (table === "conversations") reads++;
+    return from(table);
+  };
+  const result = await syncChannelAccount(db, ACCOUNT_A, "key");
+  assert.equal(result.conversations, 100);
+  assert.equal(result.pending, 0);
+  assert.equal(reads, 1);
+  assert.equal(calls.length, 1);
+});
 
 test("sincronizar trae conversaciones y mensajes, es idempotente y deja la ventana lista", async () => {
   const db = new FakeDb();
