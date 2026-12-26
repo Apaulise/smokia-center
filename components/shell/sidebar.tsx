@@ -355,6 +355,7 @@ function ChildNav({
           <IntentLink
             key={child.href}
             href={child.href}
+            warmAfter={pathname === "/leads/chats" ? child.href === "/leads/agencia/contenido" ? 180 : child.href === "/facturacion" ? 350 : undefined : undefined}
             onClick={onNavigate}
             aria-current={active ? "page" : undefined}
             aria-label={collapsed ? child.label : undefined}

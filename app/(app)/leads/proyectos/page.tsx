@@ -51,20 +51,22 @@ async function ProjectMetrics() {
 }
 
 export default async function ProjectsPage({ searchParams }: PageProps<"/leads/proyectos">) {
-  const [clients, { people, userId }, params] = await Promise.all([
-    listProjectClients(), getTaskPeople(), searchParams,
-  ]);
-  const clientId = clients.find((client) => client.value === first(params.cliente))?.value;
+  const params = await searchParams;
   const status = projectStatuses.find((item) => item === first(params.estado));
   const person = first(params.responsable);
-  const assignee = person === "sin-responsable" ? person : people.find(({ id }) => id === person)?.id;
   const text = first(params.q)?.trim().slice(0, 80) ?? "";
   const parsedPage = Number(first(params.pagina));
   const page = parsedPage > 0 && Number.isSafeInteger(parsedPage) && Number.isSafeInteger(parsedPage * PROJECT_PAGE_SIZE)
     ? parsedPage : 1;
+  const [clients, { people, userId }, unfiltered] = await Promise.all([
+    listProjectClients(), getTaskPeople(),
+    !first(params.cliente) && !person ? listProjectPage({ status, page, text }) : null,
+  ]);
+  const clientId = clients.find((client) => client.value === first(params.cliente))?.value;
+  const assignee = person === "sin-responsable" ? person : people.find(({ id }) => id === person)?.id;
   const scope = { cliente: clientId, responsable: assignee, q: text };
   const filters = { ...scope, estado: status };
-  const { ready, count, projects } = await listProjectPage({ clientId, status, assignee, page, text });
+  const { ready, count, projects } = unfiltered ?? await listProjectPage({ clientId, status, assignee, page, text });
   const pages = Math.max(1, Math.ceil(count / PROJECT_PAGE_SIZE));
   if (ready && page > pages) redirect(projectsHref(filters));
   const hasFilters = Boolean(clientId || status || assignee || text);

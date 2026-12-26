@@ -1,12 +1,12 @@
 "use client";
 
 import { Plus, X } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { CrmEditor } from "@/components/leads/crm/editor";
 import { actionSize, controlSize } from "@/components/leads/crm/styles";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
-import { saveBillingEntry } from "@/lib/billing/actions";
+import { loadAgreementOptions, saveBillingEntry } from "@/lib/billing/actions";
 import { currencies, type BillingCurrency, type BillingEntry } from "@/lib/billing/model";
 import type { ProjectOption } from "@/lib/crm/model";
 
@@ -119,4 +119,25 @@ export function BillingEditor(props: Props) {
       <EntryFields {...props} />
     </CrmEditor>
   );
+}
+
+export function NewAgreement({ today, currency }: Pick<Props, "today" | "currency">) {
+  const [options, setOptions] = useState<Awaited<ReturnType<typeof loadAgreementOptions>> | null>(null);
+  const [failed, setFailed] = useState(false);
+  const request = useRef(0);
+  function load() {
+    const id = ++request.current;
+    setFailed(false);
+    setOptions(null);
+    void loadAgreementOptions().then(result => {
+      if (request.current === id) setOptions(result);
+    }).catch(() => { if (request.current === id) setFailed(true); });
+  }
+  return <CrmEditor title="Nuevo acuerdo" trigger={<><Plus size={16} aria-hidden /> Nuevo acuerdo</>}
+    action={saveBillingEntry} submit="Guardar acuerdo" primary onOpen={load} canSubmit={!!options?.clients.length}>
+    {failed ? <button type="button" onClick={load}>No se pudieron cargar los clientes. Reintentar</button>
+      : !options ? <p role="status">Cargando clientes y proyectos…</p>
+      : options.clients.length ? <EntryFields today={today} currency={currency} {...options} />
+      : <p role="status">Creá un cliente para registrar el primer acuerdo.</p>}
+  </CrmEditor>;
 }

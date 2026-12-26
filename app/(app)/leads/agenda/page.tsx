@@ -73,24 +73,31 @@ export default async function AgendaPage({ searchParams }: { searchParams: Promi
   const days = view === "mes" ? monthGridDays(monthStart) : view === "semana" ? weekDays(weekStart) : [];
   const requestedTeam = params.scope === "team";
 
-  const [leads, clients, members, teamAvailable] = await Promise.all([
+  const range = view === "resumen" ? callDashboardWindow(now) : view === "lista" ? null : {
+    from: isoDateToUtcInstant(days[0]), to: isoDateToUtcInstant(addDaysIso(days[days.length - 1], 1)),
+  };
+  async function appointmentsFor(team: boolean) {
+    const readRange = team ? listTeamAppointmentsInRange : listAppointmentsInRange;
+    const readOpen = team ? listTeamUpcomingAppointments : listUpcomingAppointmentsList;
+    return Promise.all([range ? readRange(range.from, range.to) : [],
+      view === "resumen" ? readOpen(LIMIT) : view === "lista" ? readOpen() : []]);
+  }
+  const [leads, clients, members, teamAvailable, mine] = await Promise.all([
     listLeadsLite(),
     listBillingClients(),
     getTeamDirectory(),
     isTeamAgendaAvailable(),
+    requestedTeam ? null : appointmentsFor(false),
   ]);
   const hasTeam = members.length > 1;
   const scope: AgendaScope = requestedTeam && hasTeam && teamAvailable ? "team" : "mine";
-  const readRange = scope === "team" ? listTeamAppointmentsInRange : listAppointmentsInRange;
-  const readOpen = scope === "team" ? listTeamUpcomingAppointments : listUpcomingAppointmentsList;
+  const [recent, open] = mine ?? await appointmentsFor(scope === "team");
   const scopeToggle = <AgendaScopeToggle scope={scope} view={view} date={anchor} hasTeam={hasTeam} teamAvailable={teamAvailable} type={filter} list={list} />;
   const shared = { leads, clients, today, scope, members, currentUserId: user.id, initialCreate: params.nuevo === "1" };
   const extraParams = { scope: scope === "team" ? "team" : undefined };
   const calendarHref = (mode: CalendarView) => `${PATH}?${new URLSearchParams({ view: mode, date: anchor, ...(scope === "team" ? { scope } : {}) })}`;
 
   if (view === "resumen") {
-    const { from, to } = callDashboardWindow(now);
-    const [recent, open] = await Promise.all([readRange(from, to), readOpen(LIMIT)]);
     const filtered = recent.filter((call) => matchesCallType(call, filter));
     const queue = open.filter((call) => isOpenCall(call) && matchesCallType(call, filter));
     const history = filtered.filter((call) => !isOpenCall(call) && new Date(call.starts_at) <= now).reverse();
@@ -137,9 +144,7 @@ export default async function AgendaPage({ searchParams }: { searchParams: Promi
     );
   }
 
-  const appointments = view === "lista"
-    ? await readOpen()
-    : await readRange(isoDateToUtcInstant(days[0]), isoDateToUtcInstant(addDaysIso(days[days.length - 1], 1)));
+  const appointments = view === "lista" ? open : recent;
 
   return (
     <>

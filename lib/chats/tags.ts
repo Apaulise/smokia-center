@@ -69,6 +69,7 @@ export async function syncContactTags(db: ChatsClient, account: AccountContext, 
     const byId = new Map(rows.filter(row => row.zernio_contact_id).map(row => [row.zernio_contact_id, row]));
     const byParticipant = new Map(rows.filter(row => row.participant_external_id).map(row => [row.participant_external_id, row]));
     const seen = new Set<string>();
+    let backfill = 100;
     for await (const contacts of contactPages(apiKey, account.zernioAccountId, account.channel.toLowerCase())) {
       report.contacts += contacts.length;
       const writes: Array<() => Promise<void>> = [];
@@ -85,11 +86,12 @@ export async function syncContactTags(db: ChatsClient, account: AccountContext, 
         }
         seen.add(row.id);
         report.matched++;
-        // No generar cientos de escrituras y eventos Realtime para contactos sin etiquetas.
-        if (sameTags(row.tags, contact.tags) && (row.zernio_contact_id || !contact.tags.length)) {
+        // Completar también los contactos sin etiquetas, en lotes acotados por barrido.
+        if (sameTags(row.tags, contact.tags) && (row.zernio_contact_id || (!contact.tags.length && !backfill))) {
           if (hasIntervention(contact.tags)) writes.push(() => checkIntervention(account.ownerId, row, contact.tags));
           continue;
         }
+        if (!row.zernio_contact_id && !contact.tags.length) backfill--;
         writes.push(async () => {
           if (await saveTags(db, account.ownerId, row, contact.id, contact.tags)) report.updated++;
           else report.unresolved++;

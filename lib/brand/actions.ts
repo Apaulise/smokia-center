@@ -35,7 +35,7 @@ export async function syncBrandNow(
     platform,
     options.onlyIfStale ? { skipIfCompletedWithinHours: AUTO_SYNC_MIN_HOURS } : {},
   );
-  if (!result.skipped) revalidatePath("/marca");
+  if (!result.skipped && !options.onlyIfStale) revalidatePath("/marca");
   return result;
 }
 

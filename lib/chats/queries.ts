@@ -72,8 +72,8 @@ export type ConversationScope = "activas" | "archivadas";
 export type ConversationFilter = "todas" | "sin_leer" | "por_responder" | "ventana" | "seguimiento" | "archivadas";
 
 const BASE_CONVERSATION_COLUMNS =
-  "id, owner_id, channel_account_id, channel, participant_handle, participant_name, participant_picture, participant_external_id, lead_id, status, last_message_at, last_message_preview, last_inbound_at, unread_count, thread_owner, participant_profile";
-const EXTRA_CONVERSATION_COLUMNS = "zernio_contact_id, tags, follow_up_at, follow_up_note, source_automation_id";
+  "id, updated_at, owner_id, channel_account_id, channel, participant_handle, participant_name, participant_picture, participant_external_id, lead_id, status, last_message_at, last_message_preview, last_inbound_at, unread_count, thread_owner, participant_profile";
+const EXTRA_CONVERSATION_COLUMNS = "zernio_contact_id, tags_synced_at, tags, follow_up_at, follow_up_note, source_automation_id";
 
 export type ConversationListItem = Pick<
   ConversationRow,
@@ -102,6 +102,8 @@ export type ConversationListItem = Pick<
   /** Nombre y estado del lead enlazado, sólo si el usuario lo puede ver (RLS: el socio no). */
   lead_name: string | null;
   lead_status: string | null;
+  updated_at?: string;
+  tags_synced_at?: string | null;
   assistant?: AssistantSummary | null;
 };
 
@@ -137,10 +139,11 @@ async function selectConversations(
   return { rows: (base.data ?? []).map((row) => ({ ...EXTRA_DEFAULTS, ...(row as RawConversation) })), extrasReady: false, error: false };
 }
 
-export type InboxList = { items: ConversationListItem[]; extrasReady: boolean; incomplete: boolean; version?: string };
+export type InboxList = { items: ConversationListItem[]; extrasReady: boolean; incomplete: boolean; version?: string; preview?: boolean; delta?: boolean };
 
-export async function listConversations(scope: ConversationScope = "activas"): Promise<InboxList> {
-  const list = await readInboxIndex(asChats(await createClient()), scope);
+export async function listConversations(scope: ConversationScope = "activas", options: { preview?: boolean; since?: string } = {}): Promise<InboxList> {
+  const list = await readInboxIndex(asChats(await createClient()), scope, options);
+  if (options.preview || options.since) return list;
   return { ...list, version: createHash("sha256").update(JSON.stringify(list)).digest("hex") };
 }
 

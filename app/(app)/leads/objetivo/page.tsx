@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { Target } from "lucide-react";
 import Link from "next/link";
 
@@ -97,9 +98,6 @@ export default async function ObjetivoPage({ searchParams }: { searchParams: Pro
   }
 
   const { goal, rates, assumedChain, adjustedChain, today, week, month, metrics } = summary;
-  const todayDate = todayIso();
-  const collected = await getCollectedRevenue(goal.currency, startOfMonthIso(todayDate), todayDate);
-  const revenue = collected ?? month.revenue;
   const definedBy = team?.members.find((m) => m.member.ownerId === team.goal?.definedBy)?.member.name;
   const dailyTarget = adjustedChain.contactsPerDay;
   const remainingToday = Math.max(0, dailyTarget - today.contacts);
@@ -158,12 +156,9 @@ export default async function ObjetivoPage({ searchParams }: { searchParams: Pro
             trend={monthPace >= 0 ? "up" : "down"}
           />
           <Kpi label="Clientes del mes" value={`${month.won} / ${adjustedChain.clients}`} muted={month.won === 0} />
-          <Kpi
-            label={collected === null ? "Facturación" : "Cobrado del mes"}
-            value={money(revenue, goal.currency, collected === null ? 0 : 2)}
-            muted={revenue === 0}
-            delta={`de ${money(goal.monthlyRevenueTarget, goal.currency)}${collected === null && month.revenueEstimated ? " · estimada" : ""}`}
-          />
+          <Suspense fallback={<Kpi label="Cobros" value="…" />}>
+            <RevenueKpi currency={goal.currency} target={goal.monthlyRevenueTarget} fallback={month.revenue} estimated={month.revenueEstimated} />
+          </Suspense>
         </KpiRow>
 
         <ChatAttention period={period} member={attendedBy} />
@@ -299,4 +294,15 @@ export default async function ObjetivoPage({ searchParams }: { searchParams: Pro
       </div>
     </>
   );
+}
+
+async function RevenueKpi({ currency, target, fallback, estimated }: {
+  currency: string; target: number; fallback: number; estimated: boolean;
+}) {
+  const today = todayIso();
+  const collected = await getCollectedRevenue(currency, startOfMonthIso(today), today);
+  const revenue = collected ?? fallback;
+  return <Kpi label={collected === null ? "Facturación" : "Cobrado del mes"}
+    value={money(revenue, currency, collected === null ? 0 : 2)} muted={revenue === 0}
+    delta={`de ${money(target, currency)}${collected === null && estimated ? " · estimada" : ""}`} />;
 }

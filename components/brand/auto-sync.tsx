@@ -23,10 +23,14 @@ export function BrandAutoSync({ platform }: { platform: BrandPlatform }) {
 
   useEffect(() => {
     if (synced.current) return;
-    synced.current = true;
-    void syncBrandNow(platform, { onlyIfStale: true }).then((result) => {
-      if (!result.skipped) router.refresh();
-    });
+    let active = true;
+    const timer = setTimeout(() => {
+      synced.current = true;
+      void syncBrandNow(platform, { onlyIfStale: true }).then(result => {
+        if (active && !result.skipped && result.status === "COMPLETADO") router.refresh();
+      }).catch(() => { synced.current = false; });
+    }, 600);
+    return () => { active = false; clearTimeout(timer); };
   }, [platform, router]);
 
   return null;

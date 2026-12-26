@@ -50,6 +50,7 @@ export function ConversationList({
   tag,
   onTagChange,
   labels,
+  partial,
   loading,
   emptyHint,
   now,
@@ -72,6 +73,7 @@ export function ConversationList({
   tag: string | null;
   onTagChange: (tag: string | null) => void;
   labels: Map<string, TagLabelRow>;
+  partial?: boolean;
   loading: boolean;
   emptyHint: string;
   now: number;
@@ -94,6 +96,7 @@ export function ConversationList({
               }
             }}
             placeholder="Buscar por nombre, @usuario o etiqueta"
+            maxLength={60}
             type="search"
             enterKeyHint="search"
             aria-label="Buscar conversaciones"
@@ -122,7 +125,7 @@ export function ConversationList({
         <div className="flex min-w-0 gap-1 overflow-x-auto overscroll-x-contain lg:flex-wrap" role="group" aria-label="Filtrar conversaciones">
           {FILTER_OPTIONS.map((option) => {
             const active = filter === option.value;
-            const count = counts[option.value];
+            const count = !partial && counts[option.value];
             return (
               <button
                 key={option.value}
@@ -165,7 +168,7 @@ export function ConversationList({
               >
                 {view.color && !active ? <span className={cn("size-1.5 shrink-0 rounded-full", TAG_DOT[view.color])} aria-hidden /> : null}
                 {view.label}
-                <span className={cn("font-mono text-[10.5px]", active ? "opacity-80" : "text-lm-ink-3")}>{count}</span>
+                <span className={cn("font-mono text-[10.5px]", active ? "opacity-80" : "text-lm-ink-3")}>{partial ? "…" : count}</span>
                 {active ? <X className="size-3" strokeWidth={1.5} aria-hidden /> : null}
               </button>
             );

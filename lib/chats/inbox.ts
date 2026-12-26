@@ -132,6 +132,7 @@ export function sortItems(items: ConversationListItem[]): ConversationListItem[]
 
 /** Las columnas de `conversations` que la bandeja copia de un evento de Realtime. */
 const PATCHABLE: Array<keyof ConversationListItem> = [
+  "updated_at", "tags_synced_at",
   "participant_handle",
   "participant_name",
   "participant_picture",
@@ -193,6 +194,7 @@ export function applyConversationChange(
   }
 
   const current = items[index];
+  if (current.updated_at && typeof row.updated_at === "string" && Date.parse(current.updated_at) > Date.parse(row.updated_at)) return items;
   const patch: Partial<ConversationListItem> = {};
   for (const key of PATCHABLE) {
     if (key in row) (patch as Record<string, unknown>)[key] = row[key];

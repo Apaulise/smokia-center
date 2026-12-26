@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 type Handlers = {
   onConversation: (row: Record<string, unknown>) => void;
   onMessage: (row: Record<string, unknown>) => void;
-  onResync: () => void;
+  onResync: (full?: boolean) => void;
 };
 
 export function useInboxRealtime(handlers: Handlers) {
@@ -26,7 +26,7 @@ export function useInboxRealtime(handlers: Handlers) {
       if (!closed) setConnection(navigator.onLine ? next : "offline");
     }
     function resync() {
-      if (!closed && document.visibilityState === "visible" && navigator.onLine) latest.current.onResync();
+      if (!closed && document.visibilityState === "visible" && navigator.onLine) latest.current.onResync(true);
     }
     const channel = supabase
       .channel("inbox_changes")

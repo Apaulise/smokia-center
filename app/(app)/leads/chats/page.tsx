@@ -1,16 +1,13 @@
 import { AlertTriangle, Inbox, Megaphone, MessageSquare } from "lucide-react";
 import Link from "next/link";
 
-import type { AutomationSummary } from "@/components/leads/chats/contact-panel";
 import { InboxClient } from "@/components/leads/chats/inbox-client";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/feedback";
 import { HeaderBar } from "@/components/ui/page-header";
-import { asChats } from "@/lib/chats/db";
 import { isChatPilot } from "@/lib/chats/pilot";
-import { listQuickReplies } from "@/lib/chats/inbox-actions";
 import { getConversationDetail, listChannelAccounts, listConversations, listTagLabels, type ConversationFilter } from "@/lib/chats/queries";
-import { createClient, getCurrentUser } from "@/lib/supabase/server";
+import { getCurrentUser } from "@/lib/supabase/server";
 import { InstagramPilot } from "./pilot";
 
 export const metadata = { title: "Chats" };
@@ -21,16 +18,6 @@ function first(value: string | string[] | undefined): string | undefined {
   return (Array.isArray(value) ? value[0] : value) || undefined;
 }
 
-/** Las piezas automatizadas, para mostrar en el panel de qué reel llegó cada persona. Vacío sin la migración. */
-async function listAutomationSummaries(): Promise<AutomationSummary[]> {
-  const { data, error } = await asChats(await createClient())
-    .from("content_automations")
-    .select("id, stage, keywords, permalink, resource_title")
-    .order("created_at", { ascending: false })
-    .limit(200);
-  if (error) return [];
-  return (data ?? []).map((row) => ({ id: row.id, stage: row.stage, keywords: row.keywords, permalink: row.permalink, resourceTitle: row.resource_title }));
-}
 
 /**
  * La bandeja de chats (§1.25, fluida desde §1.26): las conversaciones de
@@ -53,14 +40,12 @@ export default async function ChatsPage({
   const tag = first(params.t)?.slice(0, 64) ?? null;
   const selectedId = first(params.c) ?? null;
 
-  const [user, { ready, accounts }, list, detail, labels, quickReplies, automations] = await Promise.all([
+  const [user, { ready, accounts }, list, detail, labels] = await Promise.all([
     getCurrentUser(),
     listChannelAccounts(),
-    listConversations(filter === "archivadas" ? "archivadas" : "activas"),
+    listConversations(filter === "archivadas" ? "archivadas" : "activas", { preview: !search && !tag }),
     selectedId ? getConversationDetail(selectedId) : Promise.resolve(null),
     listTagLabels(),
-    listQuickReplies().catch(() => ({ ready: false, items: [] })),
-    listAutomationSummaries(),
   ]);
 
   const brokenAccounts = accounts.filter((account) => account.status !== "ACTIVA");
@@ -122,8 +107,7 @@ export default async function ChatsPage({
             initialTag={tag}
             initialSelectedId={selectedId}
             labels={labels}
-            automations={automations}
-            quickReplies={quickReplies}
+            cacheKey={JSON.stringify([user?.id, accounts.map(a => a.id).sort()])}
             currentUserId={user?.id ?? ""}
           />
         </div>

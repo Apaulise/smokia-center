@@ -5,6 +5,8 @@ import { z } from "zod";
 import type { CrmResult } from "@/lib/crm/actions";
 import { missingCrm } from "@/lib/crm/db";
 import { createClient, requireUser } from "@/lib/supabase/server";
+import { listBillingClients } from "./queries";
+import { listProjectOptions } from "@/lib/crm/projects/queries";
 import { asBilling } from "./db";
 import { financeExpenseSchema } from "./finance";
 import { billingEntrySchema, billingPaymentSchema, billingToday, getBillingAmounts, parseBillingAmount } from "./model";
@@ -140,4 +142,10 @@ export async function saveBillingExpense(_previous: CrmResult | null, form: Form
   revalidatePath("/facturacion");
   revalidatePath("/leads/agencia");
   return { ok: true, message: "Gasto guardado." };
+}
+
+export async function loadAgreementOptions() {
+  await requireUser();
+  const [clients, projects] = await Promise.all([listBillingClients(), listProjectOptions()]);
+  return { clients, projects };
 }

@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import { ImportAnalysisBanner } from "@/components/brand/planner/import-analysis-banner";
 import { PlannerView } from "@/components/brand/planner/planner-view";
 import { WeekSummaryStrip } from "@/components/brand/planner/week-summary";
 import { ContentAttribution } from "@/components/leads/execution/content-attribution";
@@ -46,18 +48,16 @@ export default async function PlanificadorPage({ searchParams }: { searchParams:
   const weekStart = startOfWeekIso(anchor);
   const days = isWeek ? weekDays(weekStart) : monthGridDays(monthStart);
 
-  const user = await requireUser();
-  const supabase = await createClient();
+  const [user, supabase] = await Promise.all([requireUser(), createClient()]);
 
   const focusedId = typeof params.pieza === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(params.pieza) ? params.pieza : null;
-  const [items, unscheduled, choices, classifications, account, linkablePosts, importCounts, focusedItem] = await Promise.all([
+  const [items, unscheduled, choices, classifications, account, linkablePosts, focusedItem] = await Promise.all([
     getPlannerItemsInRange(PLATFORM, isoDateToUtcInstant(days[0]), isoDateToUtcInstant(addDaysIso(days[days.length - 1], 1))),
     getUnscheduledItems(PLATFORM),
     getItemChoices(PLATFORM),
     getBrandPostClassifications(PLATFORM),
     supabase.from("brand_accounts").select("username").eq("platform", PLATFORM).limit(1).maybeSingle(),
     getLinkablePosts(PLATFORM),
-    getImportAnalysisCounts(PLATFORM),
     focusedId ? getPlannerItem(PLATFORM, focusedId) : null,
   ]);
 
@@ -88,7 +88,7 @@ export default async function PlanificadorPage({ searchParams }: { searchParams:
         unscheduled={unscheduled}
         choices={choices}
         linkablePosts={linkablePosts}
-        importCounts={importCounts}
+        importBanner={<Suspense fallback={null}><ImportStatus /></Suspense>}
         title={isWeek ? weekLabel(days) : monthLabel(monthStart)}
         eyebrow={eyebrow}
         nav={
@@ -110,4 +110,9 @@ export default async function PlanificadorPage({ searchParams }: { searchParams:
       />
     </>
   );
+}
+
+async function ImportStatus() {
+  const counts = await getImportAnalysisCounts(PLATFORM);
+  return <ImportAnalysisBanner pending={counts.pending} failed={counts.failed} />;
 }

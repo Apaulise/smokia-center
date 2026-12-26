@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createClient } from "@supabase/supabase-js";
+import { mirrorTags, queueTags } from "../lib/chats/tag-write.ts";
 import { syncContactTags, syncWorkflowTags } from "../lib/chats/tags.ts";
 import { parseWebhookEvent } from "../lib/chats/webhook.ts";
 import { readInboxIndex } from "../lib/chats/inbox-index.ts";
@@ -52,10 +53,12 @@ test("recorre ambos límites, actualiza el último hilo y protege las ediciones 
   assert.equal(report.error, null);
   assert.equal(report.conversations, 1636);
   assert.equal(report.matched, 1371);
-  assert.equal(report.updated, 1);
+  assert.equal(report.updated, 100); // 99 identificadores faltantes y un cambio de etiquetas.
   assert.equal(report.unresolved, 1);
   assert.equal(pages.at(-1), 1300);
-  assert.deepEqual(writes, [["eq.00000", "eq." + rows[0].tags_synced_at, []], ["eq.01370", "is.null", ["negocio", "agenda"]]]);
+  assert.deepEqual(writes[0], ["eq.00000", "eq." + rows[0].tags_synced_at, []]);
+  assert.deepEqual(writes.slice(1, -1), Array.from({ length: 99 }, (_, i) => ["eq." + id(i + 1), "is.null", []]));
+  assert.deepEqual(writes.at(-1), ["eq.01370", "is.null", ["negocio", "agenda"]]);
 });
 
 test("flujo propio de Zernio sin pieza en el CRM, cuenta aislada y reenvío idempotente", async t => {
@@ -157,4 +160,49 @@ test("no_agenda conserva el chat por texto hasta que hay una nueva aceptación v
   assert.equal(decide(route("¿Qué horario te sirve?")), "skipped");
   assert.equal(decide(route("¿Cuántas consultas recibís?")), "send");
   assert.equal(decide(route("", "¿Podemos coordinar una llamada?")), "handoff");
+});
+
+test("un webhook adelantado no revierte la etiqueta manual ni libera una intervención nueva", async () => {
+  let writes = 0;
+  const stamp = "2026-11-21T09:00:00Z";
+  const db = fakeDb((q, options) => {
+    if (options.method === "GET") return json([{ tags: ["agenda"], tags_synced_at: stamp, zernio_contact_id: "c" }]);
+    if (++writes === 1) return json([]);
+    assert.equal(q.get("tags_synced_at"), "eq." + stamp);
+    return json([JSON.parse(options.body)]);
+  });
+  const result = await mirrorTags(db, row(1), "c", ["agenda"], async () => ["agenda", "intervenir"]);
+  assert.deepEqual(result.tags, ["agenda", "intervenir"]);
+  assert.equal(writes, 2);
+});
+
+test("las operaciones por contacto esperan al cambio anterior aunque falle, sin frenar a otros", async () => {
+  const order = [];
+  let finish;
+  const first = queueTags("a", () => new Promise(resolve => { finish = resolve; }));
+  const second = queueTags("a", async () => { order.push("a"); throw Error("red"); });
+  const third = queueTags("a", async () => order.push("a2"));
+  await queueTags("b", async () => order.push("b"));
+  assert.deepEqual(order, ["b"]);
+  finish();
+  await Promise.all([first, assert.rejects(second, /red/), third]);
+  assert.deepEqual(order, ["b", "a", "a2"]);
+});
+
+test("la vista previa es acotada y el delta devuelve archivadas sin tirar del índice entero", async () => {
+  const all = Array.from({ length: 113 }, (_, i) => ({ ...row(i), status: i === 112 ? "ARCHIVADA" : "ACTIVA" }));
+  const db = fakeDb(q => {
+    if (q.has("updated_at")) {
+      assert.equal(q.has("status"), false);
+      return json(q.has("id") ? [] : all.slice(-1));
+    }
+    assert.equal(q.get("limit"), "80");
+    assert.match(q.get("order"), /^last_message_at.desc.nullslast,id.asc/);
+    return json(all.slice(0, 80));
+  });
+  const preview = await readInboxIndex(db, "activas", { preview: true });
+  assert.equal(preview.items.length, 80);
+  const delta = await readInboxIndex(db, "activas", { since: new Date().toISOString() });
+  assert.equal(delta.items[0].status, "ARCHIVADA");
+  assert.equal(delta.delta, true);
 });

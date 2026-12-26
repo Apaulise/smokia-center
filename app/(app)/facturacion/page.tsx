@@ -1,4 +1,4 @@
-import { BillingEditor } from "@/components/billing/billing-editor";
+import { BillingEditor, NewAgreement } from "@/components/billing/billing-editor";
 import { ExpenseEditor } from "@/components/billing/expense-editor";
 import { FinanceReports } from "@/components/billing/finance-reports";
 import { BillingRegister, ExpenseRegister } from "@/components/billing/finance-registers";
@@ -51,11 +51,13 @@ function FinanceFilters({ view, month, currency, currentMonth, agreementFilter, 
 }
 
 export default async function FacturacionPage({ searchParams }: { searchParams: Promise<Search> }) {
-  const [search, billing, expenseLedger] = await Promise.all([
-    searchParams, listBillingEntries(), listBillingExpenses(),
-  ]);
+  const search = await searchParams;
   const view: View = search.vista === "cobros" || search.vista === "gastos" ? search.vista : "resumen";
-  const [clients, projects] = view === "gastos" ? [[], []] : await Promise.all([listBillingClients(), listProjectOptions()]);
+  const [billing, expenseLedger, clients, projects] = await Promise.all([
+    listBillingEntries(), listBillingExpenses(),
+    view === "cobros" ? listBillingClients() : [],
+    view === "cobros" ? listProjectOptions() : [],
+  ]);
   const today = billingToday();
   const currentMonth = today.slice(0, 7);
   const month = typeof search.mes === "string" && /^(?!0000)[0-9]{4}-(0[1-9]|1[0-2])$/.test(search.mes) && search.mes <= currentMonth
@@ -82,11 +84,12 @@ export default async function FacturacionPage({ searchParams }: { searchParams: 
         <PageHeading title="Finanzas" description="Seguí los cobros recibidos, los gastos pagados y el saldo de los acuerdos con clientes."
           action={
             <div className="flex flex-wrap gap-2">
-              {view !== "gastos" && billing.ready && clients.length > 0 && (
+              {view === "resumen" && billing.ready && <NewAgreement today={today} currency={currency} />}
+              {view === "cobros" && billing.ready && clients.length > 0 && (
                 <BillingEditor clients={clients} projects={projects} today={today} currency={currency} />
               )}
               {view !== "cobros" && expensesReady && (
-                <ExpenseEditor today={today} currency={currency} primary={view === "gastos" || !billing.ready || !clients.length} />
+                <ExpenseEditor today={today} currency={currency} primary={view === "gastos" || !billing.ready} />
               )}
             </div>
           }

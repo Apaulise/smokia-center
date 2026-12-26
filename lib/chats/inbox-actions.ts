@@ -1,5 +1,7 @@
 "use server";
 
+import { mirrorTags, queueTags } from "@/lib/chats/tag-write";
+
 // Acciones de la bandeja de §1.26: respuestas rápidas (texto, audio y
 // documentos/imágenes), etiquetas (se escriben primero en Zernio, que es la
 // fuente de verdad) y seguimiento. Todas con el cliente con RLS del que las usa.
@@ -377,8 +379,16 @@ const tagChangeSchema = z.object({ conversationId: z.uuid(), add: z.array(z.stri
  * actualiza la fila. Lo puede hacer el dueño o el socio si la cuenta está
  * compartida (RLS de equipo de `conversations`).
  */
-export async function changeConversationTags(input: { conversationId: string; add?: string[]; remove?: string[] }): Promise<InboxActionResult & { tags?: string[] }> {
+type TagResult = InboxActionResult & { tags?: string[]; syncedAt?: string | null };
+type TagInput = { conversationId: string; add?: string[]; remove?: string[] };
+export async function changeConversationTags(input: TagInput): Promise<TagResult> {
   await requireUser();
+  const parsed = tagChangeSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, message: "Etiquetas inválidas." };
+  return queueTags(parsed.data.conversationId, () => changeTags(input));
+}
+
+async function changeTags(input: TagInput): Promise<TagResult> {
   const parsed = tagChangeSchema.safeParse(input);
   if (!parsed.success) return { ok: false, message: "Etiquetas inválidas." };
   const add = parsed.data.add.map(normalizeTag).filter((tag): tag is string => Boolean(tag));
@@ -405,41 +415,44 @@ export async function changeConversationTags(input: { conversationId: string; ad
     return { ok: false, message: describeZernioError(error) };
   }
 
-  const write = chats
-    .from("conversations")
-    .update({ zernio_contact_id: contactId, tags, tags_synced_at: new Date().toISOString() })
-    .eq("id", conversation.id);
-  const { error, data } = await (conversation.tags_synced_at ? write.eq("tags_synced_at", conversation.tags_synced_at)
-    : write.is("tags_synced_at", null)).select("id").maybeSingle();
-  if (error || !data) return { ok: false, message: "Cambió el contacto. Actualizá las etiquetas y volvé a intentar." };
+  const mirror = await mirrorTags(chats, conversation, contactId, tags, async () => (await getContact(apiKey, contactId)).tags).catch(() => null);
+  if (!mirror) return { ok: false, message: "No se pudo confirmar el cambio. Revisá las etiquetas antes de reintentar." };
+  tags = mirror.tags;
+  const confirmed = { tags, syncedAt: mirror.tags_synced_at };
   try {
     if (hasIntervention(tags)) await ensureIntervention(scope, !hasIntervention(conversation.tags));
     else if (prior) {
       const updated = await updateHold(createAdminClient(), scope, h =>
         h && h.episode === prior.episode && !h.released ? { ...h, released: new Date().toISOString() } : null);
-      if (!updated?.released) return { ok: false, message: "Hay otra intervención pendiente. Actualizá el chat." };
+      if (!updated?.released) return { ...confirmed, ok: false, message: "Hay otra intervención pendiente. Actualizá el chat." };
     }
   } catch {
-    return { ok: false, message: "Se guardaron las etiquetas. Actualizá el chat para verificar la intervención." };
+    return { ...confirmed, ok: false, message: "Se guardaron las etiquetas. Actualizá el chat para verificar la intervención." };
   }
-  return { ok: true, message: "Etiquetas actualizadas.", tags };
+  if (add.some(tag => !tags.includes(tag)) || tags.some(tag => remove.has(tag)) || (resume && hasIntervention(tags)))
+    return { ...confirmed, ok: false, message: "Las etiquetas cambiaron en Zernio. Se muestra la última versión." };
+  return { ...confirmed, ok: true, message: "Etiquetas actualizadas." };
 }
 
 /** Vuelve a leer de Zernio las etiquetas de una conversación (botón del panel). */
-export async function refreshConversationTags(conversationId: string): Promise<InboxActionResult & { tags?: string[] }> {
+export async function refreshConversationTags(conversationId: string): Promise<TagResult> {
   await requireUser();
   if (!idSchema.safeParse(conversationId).success) return { ok: false, message: "Conversación inválida." };
   const chats = asChats(await createClient());
+  return queueTags(conversationId, () => refreshTags(chats, conversationId));
+}
+
+async function refreshTags(chats: ChatsClient, conversationId: string): Promise<TagResult> {
   const found = await conversationWithKey(chats, conversationId);
   if (!found) return { ok: false, message: "No se encontró la conversación o su cuenta de Zernio." };
   try {
     const contactId = await resolveContactId(found.apiKey, found.account, found.conversation);
     if (!contactId) return { ok: false, message: "Zernio todavía no tiene el contacto de esta persona." };
-    const { tags } = await getContact(found.apiKey, contactId);
-    const { error } = await chats.from("conversations").update({ zernio_contact_id: contactId, tags, tags_synced_at: new Date().toISOString() }).eq("id", conversationId);
-    if (error) return { ok: false, message: "No se pudieron actualizar las etiquetas." };
-    if (hasIntervention(tags)) await ensureIntervention(scopeFor(found.conversation), !hasIntervention(found.conversation.tags));
-    return { ok: true, message: "Etiquetas al día.", tags };
+    const latest = async () => (await getContact(found.apiKey, contactId)).tags;
+    const mirror = await mirrorTags(chats, found.conversation, contactId, await latest(), latest);
+    if (!mirror) return { ok: false, message: "No se pudieron actualizar las etiquetas." };
+    if (hasIntervention(mirror.tags)) await ensureIntervention(scopeFor(found.conversation), !hasIntervention(found.conversation.tags));
+    return { ok: true, message: "Etiquetas al día.", tags: mirror.tags, syncedAt: mirror.tags_synced_at };
   } catch (error) {
     return { ok: false, message: describeZernioError(error) };
   }

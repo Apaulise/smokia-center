@@ -7,7 +7,7 @@ import { LeadLink } from "@/components/leads/chats/conversation-actions";
 import { ChatTasks } from "@/components/leads/crm/chat-tasks";
 import { StageMark, TAG_DOT, TAG_TONE, TagChip } from "@/components/leads/chats/tag-chip";
 import type { TagLabelRow } from "@/lib/chats/db";
-import { changeConversationTags, chatOnHold, refreshConversationTags, setConversationFollowUp } from "@/lib/chats/inbox-actions";
+import { setConversationFollowUp } from "@/lib/chats/inbox-actions";
 import type { ConversationListItem } from "@/lib/chats/queries";
 import { normalizeTag, orderTags, PRESET_TAGS, presetOf, stageOf } from "@/lib/chats/tag-view";
 import { cn } from "@/lib/utils";
@@ -66,6 +66,7 @@ export function ContactPanel({
   automation,
   extrasReady,
   onPatch,
+  onPendingTags,
   onLeadChanged,
   onClose,
 }: {
@@ -77,6 +78,7 @@ export function ContactPanel({
   allTags: string[];
   automation: AutomationSummary | null;
   extrasReady: boolean;
+  onPendingTags: (tags?: string[]) => void;
   onPatch: (patch: Partial<ConversationListItem>) => void;
   onLeadChanged: () => void;
   onClose?: () => void;
@@ -103,7 +105,9 @@ export function ContactPanel({
   useEffect(() => {
     if (flagged || tagPending || !extrasReady) return;
     let ignore = false;
-    chatOnHold(conversation.id).then(value => {
+    fetch("/api/chats/sync?hold=" + conversation.id, { cache: "no-store" }).then(async response => {
+      if (!response.ok) throw new Error("hold");
+      const value = await response.json();
       if (!ignore) setHeld(value ? conversation.id : null);
     }).catch(() => { if (!ignore) setTagError("No se pudo verificar la pausa del agente."); });
     return () => { ignore = true; };
@@ -116,37 +120,38 @@ export function ContactPanel({
     .slice(0, 6);
   const otherViews = views.filter((view) => !view.color);
 
-  function changeTags(add: string[], remove: string[]) {
-    const previous = tags;
-    const next = [...new Set([...tags.filter((tag) => !remove.includes(tag)), ...add])];
-    onPatch({ tags: next });
+  function changeTags(add: string[], remove: string[], refresh = false) {
+    if (tagPending) return;
+    const resume = remove.includes("intervenir");
+    if (!refresh && !resume) onPendingTags([...new Set([...tags.filter(tag => !remove.includes(tag)), ...add])]);
     setTagError(null);
     startTag(async () => {
-      const result = await changeConversationTags({ conversationId: conversation.id, add, remove });
-      if (!result.ok) {
-        onPatch({ tags: previous });
-        setTagError(result.message);
-      } else if (result.tags) {
-        onPatch({ tags: result.tags });
+      try {
+        const res = await fetch("/api/chats/sync?tags=" + conversation.id, {
+          method: "POST", headers: { "x-inbox-sync": "1", "Content-Type": "application/json" },
+          body: JSON.stringify({ add, remove, refresh }), signal: AbortSignal.timeout(45000),
+        });
+        if (!res.ok) throw new Error("tags");
+        const result = await res.json();
+        if (result.tags) onPatch({ tags: result.tags, tags_synced_at: result.syncedAt });
+        if (!result.ok) setTagError(result.message);
+      } catch {
+        setTagError("No se pudo confirmar el cambio. Actualizá las etiquetas.");
+      } finally {
+        onPendingTags();
       }
     });
   }
 
   function addDraft() {
+    if (tagPending) return;
     const tag = normalizeTag(draft);
     if (!tag) return;
     setDraft("");
     if (!tags.includes(tag)) changeTags([tag], []);
   }
 
-  function refresh() {
-    setTagError(null);
-    startTag(async () => {
-      const result = await refreshConversationTags(conversation.id);
-      if (result.ok && result.tags) onPatch({ tags: result.tags });
-      else if (!result.ok) setTagError(result.message);
-    });
-  }
+  function refresh() { changeTags([], [], true); }
 
   function schedule(at: string | null) {
     const previous = { follow_up_at: conversation.follow_up_at, follow_up_note: conversation.follow_up_note };
@@ -228,7 +233,7 @@ export function ContactPanel({
           {otherViews.length > 0 ? (
             <div className="flex flex-wrap gap-1">
               {otherViews.map((view) => (
-                <TagChip key={view.tag} view={view} onRemove={extrasReady ? () => changeTags([], [view.tag]) : undefined} />
+                <TagChip key={view.tag} view={view} onRemove={extrasReady && !tagPending ? () => changeTags([], [view.tag]) : undefined} />
               ))}
             </div>
           ) : null}
@@ -250,14 +255,14 @@ export function ContactPanel({
                   maxLength={48}
                   className="h-7 min-w-0 flex-1 rounded-lm-sm border border-lm-line-strong bg-lm-raised px-2 font-lm-sans text-[12.5px] text-lm-ink placeholder:text-lm-ink-3 focus:border-lm-signal focus:outline-none"
                 />
-                <button type="submit" disabled={!draft.trim()} aria-label="Agregar" className="grid size-7 place-items-center rounded-lm-sm border border-lm-line-strong text-lm-ink-2 hover:bg-lm-raised hover:text-lm-ink focus-visible:lm-focus disabled:opacity-45">
+                <button type="submit" disabled={tagPending || !draft.trim()} aria-label="Agregar" className="grid size-7 place-items-center rounded-lm-sm border border-lm-line-strong text-lm-ink-2 hover:bg-lm-raised hover:text-lm-ink focus-visible:lm-focus disabled:opacity-45">
                   <Plus className="size-3.5" strokeWidth={1.5} />
                 </button>
               </form>
               {suggestions.length > 0 ? (
                 <div className="flex flex-wrap gap-1">
                   {suggestions.map((tag) => (
-                    <button key={tag} type="button" onClick={() => changeTags([tag], [])} className="rounded-lm-xs border border-dashed border-lm-line px-1.5 py-0.5 font-lm-sans text-[11px] text-lm-ink-3 hover:border-lm-line-strong hover:text-lm-ink focus-visible:lm-focus">
+                    <button key={tag} type="button" disabled={tagPending} onClick={() => changeTags([tag], [])} className="rounded-lm-xs border border-dashed border-lm-line px-1.5 py-0.5 font-lm-sans text-[11px] text-lm-ink-3 hover:border-lm-line-strong hover:text-lm-ink focus-visible:lm-focus">
                       + {orderTags([tag], labels)[0]?.label ?? tag}
                     </button>
                   ))}

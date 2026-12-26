@@ -476,7 +476,7 @@ async function deliver(conversationId: string, clientId: string, outgoing: Outgo
 
   const previewUpdate = chats
     .from("conversations")
-    .update({ last_message_at: now, last_message_preview: previewOf(body, attachments as unknown as Json), unread_count: 0 })
+    .update({ last_message_at: now, last_message_preview: previewOf(body, attachments as unknown as Json) })
     .eq("id", conversation.id)
     .or(`last_message_at.is.null,last_message_at.lte.${now}`);
 
@@ -592,12 +592,20 @@ async function mirrorReplyToLead(chats: ChatsClient, ownerId: string, leadId: st
  * "visto" (Zernio puede hacerlo, pero abrir un chat para leerlo no debería
  * avisarle a nadie).
  */
-export async function markConversationRead(conversationId: string): Promise<void> {
+export async function markConversationRead(conversationId: string, seen: string | null) {
   await requireUser();
-  if (!idSchema.safeParse(conversationId).success) return;
+  if (!idSchema.safeParse(conversationId).success || !z.iso.datetime({ offset: true }).safeParse(seen).success || !seen) return 400;
   const chats = asChats(await createClient());
-  await chats.from("conversations").update({ unread_count: 0 }).eq("id", conversationId).gt("unread_count", 0);
-  // Sin revalidatePath: la bandeja ya lo puso en 0 (optimista) y Realtime avisa a los demás.
+  const { data, error } = await chats.from("conversations").update({ unread_count: 0 })
+    .eq("id", conversationId).eq("last_inbound_at", seen).gt("unread_count", 0).select("id").maybeSingle();
+  if (error) return 500;
+  if (data) return 204;
+  // Otra pestaña pudo confirmar el mismo visto o pudo entrar otro mensaje.
+  const check = await chats.from("conversations").select("last_inbound_at, unread_count").eq("id", conversationId).maybeSingle();
+  if (check.error) return 500;
+  if (!check.data) return 404;
+  if (Date.parse(check.data.last_inbound_at ?? "") !== Date.parse(seen)) return 409;
+  return check.data.unread_count === 0 ? 204 : 500;
 }
 
 export async function setConversationArchived(conversationId: string, archived: boolean): Promise<ChatActionResult> {
@@ -702,10 +710,11 @@ export async function createLeadFromConversation(conversationId: string): Promis
 
 const scopeSchema = z.enum(["activas", "archivadas"]);
 
-export async function loadConversationList(scope: ConversationScope, version?: string): Promise<InboxList | "unchanged"> {
+export async function loadConversationList(scope: ConversationScope, version?: string, since?: string): Promise<InboxList | "unchanged"> {
   await requireUser();
   const parsedScope = scopeSchema.safeParse(scope);
-  const list = await listConversations(parsedScope.success ? parsedScope.data : "activas");
+  const cursor = since && z.iso.datetime().safeParse(since).success && Date.parse(since) <= Date.now() ? since : undefined;
+  const list = await listConversations(parsedScope.success ? parsedScope.data : "activas", { since: cursor });
   return !list.incomplete && version && list.version === version ? "unchanged" : list;
 }
 

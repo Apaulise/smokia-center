@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { reconcileList, reconcileRow } from "../lib/chats/reconcile.ts";
 import { appendSample, calibrateClock, incomingTimes, pollDelay, summarize } from "../lib/chats/latency.ts";
 import { attentionTags, suggestedFollowUpAt } from "../lib/chats/attention.ts";
 import { CHAT_PILOT_HUB_PATH, chatPilotAccess, evaluatePilotChat, pilotAutoReplyDecision, pilotContextGap, pilotInvitationAcknowledged, pilotMeetingOpportunity, pilotRevision, pilotTrialCanReview, pilotUnattendedInbound, resolvePilotContext } from "../lib/chats/pilot.ts";
@@ -417,3 +418,18 @@ test("respuestas rápidas: documentos e imágenes que acepta Instagram", () => {
   assert.deepEqual(matchQuickReplies(items, "servicios").map((x) => x.id), ["b"]);
 });
 
+
+test("una respuesta vieja no repone el visto ni una etiqueta y un DM posterior conserva su contador", () => {
+  const stamp = "2026-12-15T01:29:00Z";
+  const next = "2026-12-15T01:29:01Z";
+  const before = { id: "a", status: "ACTIVA", unread_count: 2, last_inbound_at: stamp, tags: [] };
+  const after = { ...before, unread_count: 0, tags: ["agenda"], tags_synced_at: next };
+  assert.deepEqual(reconcileRow(after, before, stamp), after);
+  const fresh = { ...after, last_inbound_at: next, unread_count: 1 };
+  assert.deepEqual(reconcileRow(after, fresh, stamp), fresh);
+  const other = { ...before, id: "b" };
+  const rows = [after, other];
+  const delta = { items: [{ ...after, status: "ARCHIVADA" }], delta: true };
+  assert.deepEqual(reconcileList(rows, delta, "activas", new Map(), false), [other]);
+  assert.equal(reconcileList(rows, { items: [], delta: true }, "activas", new Map(), false), rows);
+});

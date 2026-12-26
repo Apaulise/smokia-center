@@ -11,7 +11,7 @@ function EditVersion({ revision }: { revision: string }) {
   return <input type="hidden" name="edit_version" value={openedWith} />;
 }
 
-export function CrmEditor({ title, description, trigger, action, submit, children, revision, primary = false }: {
+export function CrmEditor({ title, description, trigger, action, submit, children, revision, onOpen, canSubmit = true, primary = false }: {
   title: string;
   description?: string;
   trigger: ReactNode;
@@ -20,6 +20,8 @@ export function CrmEditor({ title, description, trigger, action, submit, childre
   children: ReactNode;
   revision?: string;
   primary?: boolean;
+  onOpen?: () => void;
+  canSubmit?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [result, setResult] = useState<CrmResult | null>(null);
@@ -39,12 +41,14 @@ export function CrmEditor({ title, description, trigger, action, submit, childre
     <>
       <Button type="button" className={actionSize} variant={primary ? "primary" : "secondary"} onClick={() => {
         setResult(null);
+        onOpen?.();
         setOpen(true);
       }}>{trigger}</Button>
       {result?.ok && !open ? <span className="sr-only" role="status">{result.message}</span> : null}
       <Dialog open={open} title={title} description={description} onClose={close}>
         <form method="post" aria-label={title} className="flex flex-col gap-4" onSubmit={(event) => {
           event.preventDefault();
+          if (!canSubmit || pending) return;
           const form = new FormData(event.currentTarget);
           start(async () => {
             const next = await action(null, form);
@@ -61,7 +65,7 @@ export function CrmEditor({ title, description, trigger, action, submit, childre
           ) : null}
           <div className="flex flex-wrap justify-end gap-2 border-t border-lm-line pt-4">
             <Button type="button" className={actionSize} variant="ghost" disabled={pending} onClick={close}>Cancelar</Button>
-            <Button type="submit" className={actionSize} variant="primary" disabled={pending}>{pending ? "Guardando…" : submit}</Button>
+            <Button type="submit" className={actionSize} variant="primary" disabled={pending || !canSubmit}>{pending ? "Guardando…" : submit}</Button>
           </div>
         </form>
       </Dialog>
