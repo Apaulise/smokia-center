@@ -144,13 +144,21 @@ function messageRow(account: AccountContext, conversationId: string, message: No
   };
 }
 
+type IngestOptions = {
+  existing?: ConversationRow;
+  saved?: (id: string, createdAt: string) => void;
+};
+
 async function ingestMessage(
   db: ChatsClient,
   account: AccountContext,
   message: NormalizedMessage,
   conversation: NormalizedConversation,
+  options?: IngestOptions,
 ): Promise<IngestResult> {
-  const ensured = await ensureConversation(db, account, {
+  const row = options?.existing;
+  const ensured = row && row.owner_id === account.ownerId && row.channel_account_id === account.id &&
+    row.zernio_conversation_id === conversation.zernioConversationId ? { row } : await ensureConversation(db, account, {
     contactId: conversation.contactId,
     zernioConversationId: conversation.zernioConversationId,
     participantExternalId: conversation.participantExternalId,
@@ -168,13 +176,14 @@ async function ingestMessage(
       onConflict: "conversation_id,platform_message_id",
       ignoreDuplicates: true,
     })
-    .select("id");
+    .select("id,created_at");
   if (error) return { ok: false, error: "No se pudo guardar el mensaje." };
 
   // Duplicado (reintento del webhook o ya traído por la sincronización): nada más que hacer.
   if (!inserted || inserted.length === 0) return { ok: true, changed: false };
 
   const incoming = message.direction === "IN";
+  if (incoming) options?.saved?.(current.id, inserted[0].created_at);
   const isLatest = !current.last_message_at || Date.parse(message.occurredAt) >= Date.parse(current.last_message_at);
 
   const patch: Partial<ConversationRow> = {
@@ -287,10 +296,11 @@ export async function ingestWebhookEvent(
   db: ChatsClient,
   account: AccountContext,
   event: ParsedWebhook,
+  options?: IngestOptions,
 ): Promise<IngestResult> {
   switch (event.kind) {
     case "message":
-      return ingestMessage(db, account, event.message, event.conversation);
+      return ingestMessage(db, account, event.message, event.conversation, options);
     case "delivery":
       return ingestDelivery(db, account, event);
     case "message_edited":

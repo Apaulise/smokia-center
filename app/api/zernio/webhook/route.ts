@@ -23,7 +23,8 @@
 
 import { after, NextResponse, type NextRequest } from "next/server";
 
-import { asChats, type ChannelAccountRow, type ChannelSecretRow, type ChatChannel } from "@/lib/chats/db";
+import { wakeThread } from "@/lib/chats/dm-signal";
+import { asChats, type ConversationRow, type ChannelAccountRow, type ChannelSecretRow, type ChatChannel } from "@/lib/chats/db";
 import { runChatAssistant } from "@/lib/chats/assistant";
 import { ingestWebhookEvent, type AccountContext } from "@/lib/chats/ingest";
 import { applyContactTagEvent, recordWorkflowRun, syncWorkflowTags } from "@/lib/chats/tags";
@@ -52,6 +53,7 @@ export async function POST(request: NextRequest) {
   const db = asChats(createAdminClient());
   const zernioAccountId = extractAccountId(rawBody);
 
+  let existing: ConversationRow | undefined;
   let account: AccountContext | null = null;
   let accountKey: string | undefined;
   /** Para los eventos sin cuenta: las cuentas cuyo secreto validó la firma, con su API key cifrada. */
@@ -62,10 +64,20 @@ export async function POST(request: NextRequest) {
       // Una lectura para la cuenta y su secreto. Verificar ambas claves antes de descifrar.
       type Secret = Pick<ChannelSecretRow, "owner_id" | "channel_account_id" | "webhook_secret_encrypted" | "api_key_encrypted">;
       type SignedAccount = Pick<ChannelAccountRow, "id" | "owner_id" | "team_id" | "channel" | "zernio_account_id">;
-      const { data, error } = await db.from("channel_accounts")
-        .select("id, owner_id, team_id, channel, zernio_account_id, channel_secrets(owner_id, channel_account_id, webhook_secret_encrypted, api_key_encrypted)")
-        .eq("zernio_account_id", zernioAccountId)
-        .maybeSingle().overrideTypes<SignedAccount & { channel_secrets: Secret | Secret[] | null }, { merge: false }>();
+      // El join queda restringido a la cuenta. Nunca usar la fila antes de
+      // verificar la firma y comprobar el owner, la cuenta y el hilo en la ingesta.
+      const hint = JSON.parse(rawBody);
+      const candidate = hint?.event === "message.received" ? hint.conversation?.platformConversationId : null;
+      const join = typeof candidate === "string" && /^[a-zA-Z0-9_.:-]{1,256}$/.test(candidate);
+      const columns = "id, owner_id, team_id, channel, zernio_account_id, channel_secrets(owner_id, channel_account_id, webhook_secret_encrypted, api_key_encrypted)";
+      const lookup = (include: boolean) => {
+        let query = db.from("channel_accounts").select(columns + (include ? ",conversations(*)" : ""))
+          .eq("zernio_account_id", zernioAccountId);
+        if (include) query = query.eq("conversations.zernio_conversation_id", candidate);
+        return query.maybeSingle().overrideTypes<SignedAccount & { channel_secrets: Secret | Secret[] | null; conversations?: ConversationRow[] }, { merge: false }>();
+      };
+      const first = await lookup(join);
+      const { data, error } = join && first.error ? await lookup(false) : first;
       if (error) return NextResponse.json({ error: "No se pudo consultar la cuenta." }, { status: 503 });
       if (!data) return unauthorized();
       const secrets = Array.isArray(data.channel_secrets) ? data.channel_secrets : [data.channel_secrets];
@@ -73,6 +85,7 @@ export async function POST(request: NextRequest) {
       if (!secretRow) return unauthorized();
 
       if (!verifySignature(rawBody, signature, decrypt(secretRow.webhook_secret_encrypted))) return unauthorized();
+      existing = data.conversations?.[0];
       accountKey = secretRow.api_key_encrypted;
 
       account = {
@@ -170,7 +183,20 @@ export async function POST(request: NextRequest) {
 
   if (!account) return unauthorized();
 
-  const result = await ingestWebhookEvent(db, account, event);
+  const verified = Date.now();
+  const result = await ingestWebhookEvent(db, account, event, {
+    existing,
+    saved(id, createdAt) {
+      if (event.kind !== "message" || account?.channel !== "INSTAGRAM") return;
+      const upstream = started - Date.parse(event.message.occurredAt);
+      const storage = Date.parse(createdAt) - started;
+      console.info("inbox.saved", { upstream, storage, verifyMs: verified - started,
+        insertMs: Date.now() - verified, joined: !!existing, region: process.env.VERCEL_REGION });
+      // Comenzar de inmediato, en paralelo con el enlace al lead y la actualización del hilo.
+      const signal = wakeThread(db, id, upstream, storage).catch(() => console.warn("inbox.signal failed"));
+      after(() => signal);
+    },
+  });
   if (event.kind === "message") {
     console.info("inbox.webhook", {
       direction: event.message.direction, receivedAfterMs: started - Date.parse(event.message.occurredAt),

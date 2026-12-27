@@ -1,3 +1,4 @@
+import { dmTopic } from "@/lib/chats/dm-signal";
 import { createHash } from "node:crypto";
 import { asChats, type ChannelAccountRow, type ChatsClient, type ConversationRow, type MessageRow, type TagLabelRow } from "@/lib/chats/db";
 import { readInboxIndex } from "@/lib/chats/inbox-index";
@@ -155,6 +156,7 @@ export type ChatMessageView = Pick<
 export type ConversationAccountView = Pick<ChannelAccountView, "id" | "handle" | "display_name" | "status" | "status_detail" | "isOwner" | "owner_id">;
 
 export type ConversationDetail = {
+  wakeTopic?: string;
   conversation: ConversationListItem;
   account: ConversationAccountView;
   messages: ChatMessageView[];
@@ -223,6 +225,7 @@ export async function getConversationDetail(id: string): Promise<ConversationDet
   const lead = leadRow ? { id: leadRow.id, name: leadRow.name, status: leadRow.status } : null;
 
   return {
+    wakeTopic: dmTopic(conversation.id),
     conversation: {
       ...conversation, lead_name: lead?.name ?? null, lead_status: lead?.status ?? null,
       assistant: assistantEnabled ? assistantResult.data : null,

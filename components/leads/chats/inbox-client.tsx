@@ -615,6 +615,9 @@ export function InboxClient({
 
   const connection = useInboxRealtime({
     active: selectedId,
+    topic: thread?.detail.wakeTopic,
+    diagnostics: metrics.diagnostics,
+    signal: metrics.signal,
     messages: thread?.messages,
     reconcile: fetchThread,
     onConversation(row) {

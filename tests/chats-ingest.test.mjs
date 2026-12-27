@@ -525,3 +525,19 @@ test("si no se puede leer el listado (key inválida), devuelve el error sin toca
   assert.equal(result.error, "Invalid API key");
   assert.equal(conversations(db).length, 0);
 });
+
+test("avisa solo por un DM nuevo y descarta un hilo precargado de otro dueño", async () => {
+  const db = new FakeDb();
+  await ingest(db, ACCOUNT_A, received());
+  const current = conversations(db)[0];
+  const existing = { ...current, id: "foreign", owner_id: "other" };
+  const saved = [];
+  const options = { existing, saved: id => saved.push(id) };
+  const event = received({ platformMessageId: "m2" });
+  const first = await ingestWebhookEvent(db, ACCOUNT_A, event, options);
+  assert.equal(first.changed, true);
+  const again = await ingestWebhookEvent(db, ACCOUNT_A, event, { ...options, existing: current });
+  assert.equal(again.changed, false);
+  assert.deepEqual(saved, [current.id]);
+  assert.equal(messages(db)[1].conversation_id, current.id);
+});

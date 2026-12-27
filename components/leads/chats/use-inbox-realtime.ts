@@ -10,6 +10,9 @@ import type { ThreadMessage } from "@/lib/chats/inbox";
 
 type Handlers = {
   active: string | null;
+  topic?: string;
+  diagnostics: (text: string) => void;
+  signal: (upstream: number, storage: number) => void;
   messages?: ThreadMessage[];
   reconcile: (id: string) => void;
   onConversation: (row: Record<string, unknown>) => void;
@@ -17,6 +20,7 @@ type Handlers = {
   onResync: (full?: boolean) => void;
 };
 
+const pg = { config: { postgres_changes_options: { wait: true, timeout: 8000 } } };
 export function useInboxRealtime(handlers: Handlers) {
   const latest = useRef(handlers);
   const [connection, setConnection] = useState<Connection>("connecting");
@@ -36,7 +40,7 @@ export function useInboxRealtime(handlers: Handlers) {
       if (!closed && document.visibilityState === "visible" && navigator.onLine) latest.current.onResync(true);
     }
     const channel = supabase
-      .channel("inbox_changes:" + crypto.randomUUID())
+      .channel("inbox_changes:" + crypto.randomUUID(), pg)
       .on("postgres_changes", { event: "*", schema: "public", table: "messages" }, (payload) => {
         if (!closed && "id" in payload.new) latest.current.onMessage(payload.new as Record<string, unknown>, "Realtime general");
       })
@@ -80,6 +84,7 @@ export function useInboxRealtime(handlers: Handlers) {
     return () => clearInterval(timer);
   }, [connection]);
   const active = handlers.active;
+  const topic = handlers.topic;
   useEffect(() => {
     if (!active) return;
     const client = createClient();
@@ -95,17 +100,42 @@ export function useInboxRealtime(handlers: Handlers) {
         if (!closed && latest.current.active === active) latest.current.reconcile(active!);
       }, 500);
     }
-    const channel = client.channel("dm:" + crypto.randomUUID())
+    let inserts = 0;
+    let wakePending = false;
+    let lastWake = 0;
+    const channel = client.channel("dm:" + crypto.randomUUID(), pg)
+      .on("system", {}, event => {
+        if (!closed && event.status === "error") latest.current.diagnostics("Error de replicación");
+      })
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: "conversation_id=eq." + active }, ({ new: row }) => {
         if (closed || latest.current.active !== active || row.conversation_id !== active) return;
+        latest.current.diagnostics("INSERT recibidos: " + ++inserts);
         latest.current.onMessage(row, "Realtime del chat");
-      }).subscribe();
+      }).subscribe((state, error) => {
+        if (closed) return;
+        const reason = /RealtimeDisabledForConfiguration|PostgresChangesSubscribeTimeout|Unauthorized|InvalidJWT/i.exec(error?.message ?? "")?.[0];
+        latest.current.diagnostics(state === "SUBSCRIBED" ? "Suscripción confirmada · INSERT recibidos: " + inserts : reason ?? state);
+      });
+    // Un aviso sólo despierta una lectura autenticada. No confiar en el
+    // contenido de Broadcast para modificar el hilo ni para elegir la consulta.
+    const wake = topic ? client.channel(topic).on("broadcast", { event: "wake" }, ({ payload }) => {
+      if (closed || latest.current.active !== active || document.visibilityState !== "visible") return;
+      if (Date.now() - lastWake < 150) return;
+      lastWake = Date.now();
+      if ([payload?.upstream, payload?.storage].every(v => Number.isSafeInteger(v) && v >= 0 && v < 86400000)) {
+        latest.current.signal(payload.upstream, payload.storage);
+      }
+      wakePending = true;
+      if (!pending) void check();
+    }).subscribe() : null;
 
     // La suscripción puede estar abierta sin recibir INSERT. Consultar solo el
     // delta del hilo visible con RLS, sin invocar a Zernio ni recorrer la lista.
     async function check() {
       clearTimeout(timer);
       if (closed || pending || !navigator.onLine || document.visibilityState !== "visible") return;
+      const notified = wakePending;
+      wakePending = false;
       const controller = new AbortController();
       pending = controller;
       const timeout = setTimeout(() => controller.abort(), 3500);
@@ -123,7 +153,7 @@ export function useInboxRealtime(handlers: Handlers) {
         errors = 0;
         for (const row of (data ?? []).reverse()) {
           if (latest.current.messages?.some(m => m.id === row.id)) continue;
-          latest.current.onMessage(row, "Respaldo directo");
+          latest.current.onMessage(row, notified ? "Realtime · aviso del webhook" : "Respaldo directo");
           reconcile();
         }
       } catch {
@@ -131,7 +161,7 @@ export function useInboxRealtime(handlers: Handlers) {
       } finally {
         pending = undefined;
         clearTimeout(timeout);
-        if (!closed) timer = setTimeout(check, checkDelay(errors));
+        if (!closed) timer = setTimeout(check, wakePending ? 0 : checkDelay(errors));
       }
     }
     timer = setTimeout(check, checkDelay(0));
@@ -144,8 +174,9 @@ export function useInboxRealtime(handlers: Handlers) {
       pending?.abort();
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("online", check);
+      if (wake) void client.removeChannel(wake);
       void client.removeChannel(channel);
     };
-  }, [active]);
+  }, [active, topic]);
   return connection;
 }

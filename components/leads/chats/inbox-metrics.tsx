@@ -17,6 +17,8 @@ export function useInboxMetrics(selected: string | null, messages?: ThreadMessag
   const [samples, setSamples] = useState<Samples>({});
   const [open, setOpen] = useState(false);
   const sources = useRef(new Map<string, string>());
+  const [pgState, diagnostics] = useState("");
+  const [arrivals, setArrivals] = useState<string[]>([]);
   const [path, setPath] = useState("");
   function arrival(id: string, source: string) {
     const map = sources.current;
@@ -58,6 +60,11 @@ export function useInboxMetrics(selected: string | null, messages?: ThreadMessag
     }
   }, [record]);
 
+  function signal(upstream: number, storage: number) {
+    record("upstream", upstream);
+    record("persist", storage);
+  }
+
   function confirm(start: number, result: SendResult) {
     record(result.ok ? "send" : "failure", performance.now() - start);
     if (result.providerMs !== undefined) record("provider", result.providerMs);
@@ -87,7 +94,10 @@ export function useInboxMetrics(selected: string | null, messages?: ThreadMessag
           if (!rect?.height || rect.bottom <= 0 || rect.top >= window.innerHeight) continue;
           const times = incomingTimes(Date.parse(m.occurred_at), Date.parse(m.created_at), now, visibleSince.current + offset);
           if (!times) continue;
-          setPath(sources.current.get(m.id) ?? "Sincronizaci\u00f3n general");
+          const via = sources.current.get(m.id) ?? "Sincronización general";
+          setPath(via);
+          const line = new Date(m.occurred_at).toLocaleTimeString("es-AR") + " · " + via + " · " + duration(times.incoming) + " (pantalla " + duration(times.render) + ")";
+          setArrivals(old => [line, ...old].slice(0, 5));
           record("storage", times.storage);
           record("render", times.render);
           record("incoming", times.incoming);
@@ -114,6 +124,7 @@ export function useInboxMetrics(selected: string | null, messages?: ThreadMessag
     <Dialog open={open} onClose={() => setOpen(false)} title="Tiempos del inbox" sheet>
       <div className="space-y-4 text-sm">
         <p role="status">{labels[state]} · {lastSync ? "Última sincronización con Zernio " + new Date(lastSync).toLocaleTimeString("es-AR") : "Sin sincronización confirmada"}</p>
+        {selected && <p>Realtime del chat · {pgState || "Conectando"}</p>}
         {path && <p>Último DM medido · {path}</p>}
         <p className="text-xs text-lm-ink-2">El chat visible verifica mensajes nuevos directamente en la base. La bandeja se actualiza al volver a esta pestaña.</p>
         <table className="w-full text-right text-xs tabular-nums">
@@ -127,10 +138,12 @@ export function useInboxMetrics(selected: string | null, messages?: ThreadMessag
             </tr>;
           })}</tbody>
         </table>
+        {arrivals.length > 0 && <div className="text-xs">Últimas llegadas de la sesión{arrivals.map((line, i) => <p key={i}>{line}</p>)}</div>}
+        <p className="text-xs text-lm-ink-2">Las dos etapas del webhook se miden al recibir el aviso. Pueden incluir mensajes fuera de pantalla.</p>
         <p className="text-xs text-lm-ink-2">Últimas 100 muestras por medida desde que abriste la bandeja. El 95 % tardó hasta el valor P95. La llegada a pantalla es aproximada y se mide con el chat visible.</p>
         <p className="text-xs text-lm-ink-2">El CRM confirma que Zernio aceptó el envío. La entrega y la lectura se miden solo si llega el aviso correspondiente.</p>
       </div>
     </Dialog>
   );
-  return { arrival, record, confirm, receipt, trigger, dialog, calibrate };
+  return { diagnostics, signal, arrival, record, confirm, receipt, trigger, dialog, calibrate };
 }

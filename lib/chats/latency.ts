@@ -9,6 +9,8 @@ export function pollDelay(state: Connection) {
 
 export const metricNames = {
   incoming: "Instagram → pantalla",
+  upstream: "Instagram → webhook",
+  persist: "Webhook → base del CRM",
   storage: "Instagram → base del CRM",
   render: "Base del CRM → pantalla",
   send: "Enviar → confirmación del CRM",
