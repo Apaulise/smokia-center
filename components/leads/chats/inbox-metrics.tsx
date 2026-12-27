@@ -16,6 +16,14 @@ function duration(ms: number) {
 export function useInboxMetrics(selected: string | null, messages?: ThreadMessage[]) {
   const [samples, setSamples] = useState<Samples>({});
   const [open, setOpen] = useState(false);
+  const sources = useRef(new Map<string, string>());
+  const [path, setPath] = useState("");
+  function arrival(id: string, source: string) {
+    const map = sources.current;
+    if (map.has(id)) return;
+    if (map.size >= 100) map.delete(map.keys().next().value!);
+    map.set(id, source);
+  }
   const visibleSince = useRef(Infinity);
   const clock = useRef<ClockSample | null>(null);
   const calibrate = useCallback((start: number, response: Response) => {
@@ -79,6 +87,7 @@ export function useInboxMetrics(selected: string | null, messages?: ThreadMessag
           if (!rect?.height || rect.bottom <= 0 || rect.top >= window.innerHeight) continue;
           const times = incomingTimes(Date.parse(m.occurred_at), Date.parse(m.created_at), now, visibleSince.current + offset);
           if (!times) continue;
+          setPath(sources.current.get(m.id) ?? "Sincronizaci\u00f3n general");
           record("storage", times.storage);
           record("render", times.render);
           record("incoming", times.incoming);
@@ -105,7 +114,8 @@ export function useInboxMetrics(selected: string | null, messages?: ThreadMessag
     <Dialog open={open} onClose={() => setOpen(false)} title="Tiempos del inbox" sheet>
       <div className="space-y-4 text-sm">
         <p role="status">{labels[state]} · {lastSync ? "Última sincronización con Zernio " + new Date(lastSync).toLocaleTimeString("es-AR") : "Sin sincronización confirmada"}</p>
-        <p className="text-xs text-lm-ink-2">{state === "live" ? "Respaldo cada 20 s." : state === "offline" ? "Esperando que vuelva internet." : "Respaldo cada 10 s."} Se actualiza al volver a esta pestaña.</p>
+        {path && <p>Último DM medido · {path}</p>}
+        <p className="text-xs text-lm-ink-2">El chat visible verifica mensajes nuevos directamente en la base. La bandeja se actualiza al volver a esta pestaña.</p>
         <table className="w-full text-right text-xs tabular-nums">
           <thead><tr><th className="text-left font-normal">Medición</th><th>Última</th><th>Mediana</th><th>P95</th></tr></thead>
           <tbody>{(Object.keys(metricNames) as Metric[]).map(key => {
@@ -122,5 +132,5 @@ export function useInboxMetrics(selected: string | null, messages?: ThreadMessag
       </div>
     </Dialog>
   );
-  return { record, confirm, receipt, trigger, dialog, calibrate };
+  return { arrival, record, confirm, receipt, trigger, dialog, calibrate };
 }

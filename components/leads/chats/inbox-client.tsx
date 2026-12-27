@@ -614,6 +614,9 @@ export function InboxClient({
   }, []);
 
   const connection = useInboxRealtime({
+    active: selectedId,
+    messages: thread?.messages,
+    reconcile: fetchThread,
     onConversation(row) {
       versions.current = {};
       const id = typeof row.id === "string" ? row.id : null;
@@ -638,10 +641,14 @@ export function InboxClient({
       });
 
     },
-    onMessage(row) {
+    onMessage(row, source) {
       const conversationId = typeof row.conversation_id === "string" ? row.conversation_id : null;
       const message = toMessage(row);
       if (!conversationId || !message) return;
+      if (conversationId === selectedId && message.direction === "IN") {
+        if (thread?.messages.some(m => m.id === message.id)) return;
+        metrics.arrival(message.id, source);
+      }
       metrics.receipt(message.id, message.delivery_status);
       setThreads((current) => {
         const thread = current[conversationId];

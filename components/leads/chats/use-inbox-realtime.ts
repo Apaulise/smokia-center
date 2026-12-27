@@ -4,9 +4,16 @@ import { useEffect, useRef, useState } from "react";
 import { pollDelay, type Connection } from "@/lib/chats/latency";
 import { createClient } from "@/lib/supabase/client";
 
+import { asChats } from "@/lib/chats/db";
+import { checkDelay, liveCursor } from "@/lib/chats/live-thread";
+import type { ThreadMessage } from "@/lib/chats/inbox";
+
 type Handlers = {
+  active: string | null;
+  messages?: ThreadMessage[];
+  reconcile: (id: string) => void;
   onConversation: (row: Record<string, unknown>) => void;
-  onMessage: (row: Record<string, unknown>) => void;
+  onMessage: (row: Record<string, unknown>, source: string) => void;
   onResync: (full?: boolean) => void;
 };
 
@@ -29,9 +36,9 @@ export function useInboxRealtime(handlers: Handlers) {
       if (!closed && document.visibilityState === "visible" && navigator.onLine) latest.current.onResync(true);
     }
     const channel = supabase
-      .channel("inbox_changes")
+      .channel("inbox_changes:" + crypto.randomUUID())
       .on("postgres_changes", { event: "*", schema: "public", table: "messages" }, (payload) => {
-        if (!closed && "id" in payload.new) latest.current.onMessage(payload.new as Record<string, unknown>);
+        if (!closed && "id" in payload.new) latest.current.onMessage(payload.new as Record<string, unknown>, "Realtime general");
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "conversations" }, (payload) => {
         if (!closed && "id" in payload.new) latest.current.onConversation(payload.new as Record<string, unknown>);
@@ -72,5 +79,73 @@ export function useInboxRealtime(handlers: Handlers) {
     }, delay);
     return () => clearInterval(timer);
   }, [connection]);
+  const active = handlers.active;
+  useEffect(() => {
+    if (!active) return;
+    const client = createClient();
+    const db = asChats(client);
+    let closed = false;
+    let errors = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    let reconcileTimer: ReturnType<typeof setTimeout>;
+    let pending: AbortController | undefined;
+    function reconcile() {
+      clearTimeout(reconcileTimer);
+      reconcileTimer = setTimeout(() => {
+        if (!closed && latest.current.active === active) latest.current.reconcile(active!);
+      }, 500);
+    }
+    const channel = client.channel("dm:" + crypto.randomUUID())
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: "conversation_id=eq." + active }, ({ new: row }) => {
+        if (closed || latest.current.active !== active || row.conversation_id !== active) return;
+        latest.current.onMessage(row, "Realtime del chat");
+      }).subscribe();
+
+    // La suscripción puede estar abierta sin recibir INSERT. Consultar solo el
+    // delta del hilo visible con RLS, sin invocar a Zernio ni recorrer la lista.
+    async function check() {
+      clearTimeout(timer);
+      if (closed || pending || !navigator.onLine || document.visibilityState !== "visible") return;
+      const controller = new AbortController();
+      pending = controller;
+      const timeout = setTimeout(() => controller.abort(), 3500);
+      try {
+        const messages = latest.current.messages;
+        if (!messages || latest.current.active !== active) return;
+        const cursor = liveCursor(messages);
+        let query = db.from("messages")
+          .select("conversation_id,id,direction,origin,sent_by,body,attachments,delivery_status,standby,edited,deleted,occurred_at,created_at,updated_at")
+          .eq("conversation_id", active!).eq("direction", "IN");
+        if (cursor) query = query.gte("occurred_at", cursor.since).not("id", "in", "(" + cursor.ids.join(",") + ")");
+        const { data, error } = await query.order("occurred_at", { ascending: false }).limit(12).abortSignal(controller.signal);
+        if (closed || latest.current.active !== active) return;
+        if (error) { errors++; return; }
+        errors = 0;
+        for (const row of (data ?? []).reverse()) {
+          if (latest.current.messages?.some(m => m.id === row.id)) continue;
+          latest.current.onMessage(row, "Respaldo directo");
+          reconcile();
+        }
+      } catch {
+        errors++;
+      } finally {
+        pending = undefined;
+        clearTimeout(timeout);
+        if (!closed) timer = setTimeout(check, checkDelay(errors));
+      }
+    }
+    timer = setTimeout(check, checkDelay(0));
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("online", check);
+    return () => {
+      closed = true;
+      clearTimeout(timer);
+      clearTimeout(reconcileTimer);
+      pending?.abort();
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("online", check);
+      void client.removeChannel(channel);
+    };
+  }, [active]);
   return connection;
 }
