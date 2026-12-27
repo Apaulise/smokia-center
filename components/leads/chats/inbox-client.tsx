@@ -651,6 +651,18 @@ export function InboxClient({
       if (conversationId === selectedId && message.direction === "IN") {
         if (thread?.messages.some(m => m.id === message.id)) return;
         metrics.arrival(message.id, source);
+        // El INSERT puede adelantarse a la actualización de conversations.
+        // Reflejar la vista previa sin inventar no leídos ni confirmar la lectura.
+        const updatePreview = (items: ConversationListItem[]) => {
+          const item = items.find(entry => entry.id === conversationId);
+          if (!item || (item.last_message_at && Date.parse(item.last_message_at) >= Date.parse(message.occurred_at))) return items;
+          return applyConversationChange(items, {
+            id: conversationId, last_message_at: message.occurred_at,
+            last_message_preview: previewOf(message.body, message.attachments),
+          }, item.status === "ARCHIVADA" ? "archivadas" : "activas") ?? items;
+        };
+        setActiveItems(updatePreview);
+        setArchivedItems(items => items && updatePreview(items));
       }
       metrics.receipt(message.id, message.delivery_status);
       setThreads((current) => {

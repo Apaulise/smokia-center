@@ -1,5 +1,8 @@
 {
   "functions": {
+    "app/api/zernio/webhook/route.ts": { "regions": ["gru1"] },
+    "app/api/chats/thread/route.ts": { "regions": ["gru1"] },
+    "app/api/chats/sync/route.ts": { "regions": ["gru1"] },
     "app/api/jobs/instagram-intervenir/route.ts": {
       "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "instagram-intervenir" }]
     }

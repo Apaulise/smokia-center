@@ -10,7 +10,7 @@ import type { SendResult } from "@/lib/chats/actions";
 const labels = { live: "En vivo", connecting: "Conectando", recovering: "Reconectando", offline: "Sin conexión" };
 
 function duration(ms: number) {
-  return ms < 1000 ? ms + " ms" : (ms / 1000).toLocaleString("es-AR", { maximumFractionDigits: 2 }) + " s";
+  return ms < 1000 ? Math.round(ms) + " ms" : (ms / 1000).toLocaleString("es-AR", { maximumFractionDigits: 2 }) + " s";
 }
 
 export function useInboxMetrics(selected: string | null, messages?: ThreadMessage[]) {
